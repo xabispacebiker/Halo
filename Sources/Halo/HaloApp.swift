@@ -25,10 +25,15 @@ struct MenuBarLabel: View {
     @ObservedObject var usage = AppState.shared.usage
 
     var body: some View {
-        Image(nsImage: BarIconRenderer.make(
-            session: usage.usage?.fiveHour?.utilization.map(Double.init),
-            week: usage.usage?.sevenDay?.utilization.map(Double.init)))
-            .renderingMode(.original)
+        let s = usage.usage?.fiveHour?.utilization
+        let w = usage.usage?.sevenDay?.utilization
+        HStack(spacing: 3) {
+            Image(nsImage: BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init)))
+                .renderingMode(.original)
+            if let s, let w {
+                Text("\(s)·\(w)").font(.system(size: 11, weight: .medium))
+            }
+        }
     }
 }
 

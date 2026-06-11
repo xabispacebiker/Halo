@@ -23,21 +23,24 @@ enum BarIconRenderer {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current!.imageInterpolation = .high
         let c = NSPoint(x: px/2, y: px/2)
-        let track = NSColor(white: 0.5, alpha: 0.5) // neutral, reads on light + dark bars
-        let width = px * 0.12
+        let width = px * 0.13
 
         func ring(radius: CGFloat, pct: Double?) {
+            let p = pct ?? 0
+            let col = ringColor(p)
+            // Track in the SAME hue but faint, so the whole icon reads as colour
+            // (green/coral/red) at a glance instead of a mostly-grey blob.
             let t = NSBezierPath()
             t.appendArc(withCenter: c, radius: radius, startAngle: 0, endAngle: 360)
             t.lineWidth = width
-            track.setStroke(); t.stroke()
-            guard let p = pct, p > 0 else { return }
+            col.withAlphaComponent(pct == nil ? 0.16 : 0.30).setStroke(); t.stroke()
+            guard p > 0 else { return }
             let sweep = 360 * min(max(p, 0), 100) / 100
             let a = NSBezierPath()
             a.appendArc(withCenter: c, radius: radius, startAngle: 90, endAngle: 90 - sweep, clockwise: true)
             a.lineWidth = width
             a.lineCapStyle = .round
-            ringColor(p).setStroke(); a.stroke()
+            col.setStroke(); a.stroke()
         }
         ring(radius: px * 0.38, pct: week)     // outer = weekly
         ring(radius: px * 0.20, pct: session)  // inner = 5h session

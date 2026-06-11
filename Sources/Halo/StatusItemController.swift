@@ -32,6 +32,12 @@ final class StatusItemController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &cancellables)
+
+        // Robust fallback: refresh on a timer too, so the gauge tracks usage
+        // even if the Combine sink ever misses an update.
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
     }
 
     private func refresh() {

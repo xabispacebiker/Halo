@@ -55,8 +55,12 @@ extension AppState {
 
 enum LaunchAtLogin {
     static var isEnabled: Bool {
-        get { SMAppService.mainApp.status == .enabled }
+        get {
+            guard isAppBundled else { return false }
+            return SMAppService.mainApp.status == .enabled
+        }
         set {
+            guard isAppBundled else { return }
             do {
                 if newValue { try SMAppService.mainApp.register() }
                 else { try SMAppService.mainApp.unregister() }
@@ -66,3 +70,9 @@ enum LaunchAtLogin {
         }
     }
 }
+
+/// False when running the bare SwiftPM binary (e.g. ⌘R from Xcode), where
+/// bundle-dependent APIs (UserNotifications, SMAppService) crash with
+/// "bundleProxyForCurrentProcess is nil". The packaged .app from build-app.sh
+/// always has a bundle identifier, so this is true there.
+var isAppBundled: Bool { Bundle.main.bundleIdentifier != nil }

@@ -95,6 +95,7 @@ final class AppState: ObservableObject {
     }
 
     private func requestNotifications() {
+        guard isAppBundled else { return } // UN APIs crash without a bundle (Xcode Run)
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 

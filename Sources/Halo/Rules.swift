@@ -129,6 +129,7 @@ final class NotificationEngine {
     }
 
     private func notify(_ rule: Rule, value: Double, currency: Currency) {
+        guard isAppBundled else { return } // UN APIs crash without a bundle (Xcode Run)
         let who = rule.metric.supportsModel ? (rule.model ?? "all models") : ""
         let valStr = display(rule.metric, value, currency: currency)
         let limStr = display(rule.metric, rule.threshold, currency: currency)

@@ -34,7 +34,11 @@ enum BarIconRenderer {
             let t = NSBezierPath()
             t.appendArc(withCenter: c, radius: radius, startAngle: 0, endAngle: 360)
             t.lineWidth = width
-            col.withAlphaComponent(pct == nil ? 0.20 : 0.55).setStroke(); t.stroke()
+            // OPAQUE darkened track (not semi-transparent): the menu bar is
+            // translucent, so an alpha track dissolves into it and only the
+            // bright arc shows. A solid dark-hue track always reads as a ring.
+            let trackCol = col.blended(withFraction: 0.55, of: .black) ?? col
+            trackCol.setStroke(); t.stroke()
             guard p > 0 else { return }
             let sweep = 360 * min(max(p, 0), 100) / 100
             let a = NSBezierPath()

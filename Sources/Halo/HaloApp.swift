@@ -18,25 +18,18 @@ struct HaloApp: App {
     }
 }
 
-/// The status-item label: the orb plus the live "12% · 34%" usage title.
+/// The status-item label: a live double-ring gauge drawn from current usage —
+/// outer ring = weekly %, inner ring = 5h-session %. Observes the monitor so it
+/// redraws on each successful poll. Clicking it opens the dashboard as usual.
 struct MenuBarLabel: View {
-    @ObservedObject var state = AppState.shared
+    @ObservedObject var usage = AppState.shared.usage
 
     var body: some View {
-        let title = state.trayTitle
-        HStack(spacing: 4) {
-            Image(nsImage: Self.barIcon)
-            if !title.isEmpty { Text(title) }
-        }
+        Image(nsImage: BarIconRenderer.make(
+            session: usage.usage?.fiveHour?.utilization.map(Double.init),
+            week: usage.usage?.sevenDay?.utilization.map(Double.init)))
+            .renderingMode(.original)
     }
-
-    // Monochrome template icon — macOS tints it to match the menu bar (light/dark).
-    static let barIcon: NSImage = {
-        let img = loadBarImage()
-        img.size = NSSize(width: 18, height: 18)
-        img.isTemplate = true
-        return img
-    }()
 }
 
 // ── App delegate: agent mode + startup ─────────────────────────────────────────

@@ -45,7 +45,11 @@ final class StatusItemController {
         let u = AppState.shared.usage.usage
         let s = u?.fiveHour?.utilization
         let w = u?.sevenDay?.utilization
-        let img = BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init))
+        // Read dark/light from the button itself (reflects the actual bar
+        // appearance, which NSApp.effectiveAppearance does not when the bar is
+        // dark over a dark wallpaper while the system is in Light mode).
+        let isDark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let img = BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init), isDark: isDark)
         img.isTemplate = false           // colour image, not a template silhouette
         button.image = img
         button.title = (s != nil && w != nil) ? " \(s!)·\(w!)" : ""

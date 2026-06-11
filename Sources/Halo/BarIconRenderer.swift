@@ -11,24 +11,25 @@ enum BarIconRenderer {
     }
 
     /// session/week are 0–100 utilisations, or nil when there's no data yet.
-    static func make(session: Double?, week: Double?) -> NSImage {
-        let px: CGFloat = 36 // 18pt @2x
+    /// isDark = whether the menu bar is dark (caller reads it from the button).
+    static func make(session: Double?, week: Double?, isDark: Bool) -> NSImage {
+        let pt: CGFloat = 18          // icon size IN POINTS — all geometry is in points
+        let scale = 2                 // retina backing
         let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(px), pixelsHigh: Int(px),
+            bitmapDataPlanes: nil, pixelsWide: Int(pt) * scale, pixelsHigh: Int(pt) * scale,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        rep.size = NSSize(width: 18, height: 18)
+        rep.size = NSSize(width: pt, height: pt)   // context coord space = points
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current!.imageInterpolation = .high
-        let c = NSPoint(x: px/2, y: px/2)
-        let width = px * 0.08   // thin rings read as two rings, not a thick arc
-        // Opaque NEUTRAL track that contrasts with the translucent menu bar:
-        // light grey on a dark bar, dark grey on a light bar. (An alpha or
-        // dark-hue track dissolved into the bar, leaving only the arc.)
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let track = NSColor(white: isDark ? 0.62 : 0.42, alpha: 1)
+
+        let c = NSPoint(x: pt / 2, y: pt / 2)   // centre (9, 9), not (18, 18)
+        let width = pt * 0.085
+        // Opaque neutral track that contrasts with the translucent bar: light
+        // grey on a dark bar, dark grey on a light bar.
+        let track = NSColor(white: isDark ? 0.66 : 0.40, alpha: 1)
 
         func ring(radius: CGFloat, pct: Double?) {
             let p = pct ?? 0
@@ -37,18 +38,19 @@ enum BarIconRenderer {
             t.lineWidth = width
             track.setStroke(); t.stroke()
             guard p > 0 else { return }
-            let sweep = 360 * min(max(p, 0), 100) / 100
             let a = NSBezierPath()
-            a.appendArc(withCenter: c, radius: radius, startAngle: 90, endAngle: 90 - sweep, clockwise: true)
+            a.appendArc(withCenter: c, radius: radius, startAngle: 90,
+                        endAngle: 90 - 360 * min(max(p, 0), 100) / 100, clockwise: true)
             a.lineWidth = width
             a.lineCapStyle = .round
             ringColor(p).setStroke(); a.stroke()
         }
-        ring(radius: px * 0.39, pct: week)     // outer = weekly
-        ring(radius: px * 0.21, pct: session)  // inner = 5h session
+        ring(radius: pt * 0.35, pct: week)     // outer = weekly  (radius 6.3 of 9)
+        ring(radius: pt * 0.18, pct: session)  // inner = session (radius 3.2)
+
         NSGraphicsContext.restoreGraphicsState()
 
-        let img = NSImage(size: NSSize(width: 18, height: 18))
+        let img = NSImage(size: NSSize(width: pt, height: pt))
         img.addRepresentation(rep)
         img.isTemplate = false
         return img

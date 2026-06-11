@@ -23,17 +23,18 @@ enum BarIconRenderer {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current!.imageInterpolation = .high
         let c = NSPoint(x: px/2, y: px/2)
-        let width = px * 0.13
+        let width = px * 0.10
 
         func ring(radius: CGFloat, pct: Double?) {
             let p = pct ?? 0
             let col = ringColor(p)
-            // Track in the SAME hue but faint, so the whole icon reads as colour
-            // (green/coral/red) at a glance instead of a mostly-grey blob.
+            // Visible full-circle track in the level's hue, so the TWO rings
+            // always read as two rings (not just whatever arc is filled), while
+            // the bright arc shows the actual amount.
             let t = NSBezierPath()
             t.appendArc(withCenter: c, radius: radius, startAngle: 0, endAngle: 360)
             t.lineWidth = width
-            col.withAlphaComponent(pct == nil ? 0.16 : 0.30).setStroke(); t.stroke()
+            col.withAlphaComponent(pct == nil ? 0.20 : 0.55).setStroke(); t.stroke()
             guard p > 0 else { return }
             let sweep = 360 * min(max(p, 0), 100) / 100
             let a = NSBezierPath()
@@ -42,8 +43,8 @@ enum BarIconRenderer {
             a.lineCapStyle = .round
             col.setStroke(); a.stroke()
         }
-        ring(radius: px * 0.38, pct: week)     // outer = weekly
-        ring(radius: px * 0.20, pct: session)  // inner = 5h session
+        ring(radius: px * 0.40, pct: week)     // outer = weekly
+        ring(radius: px * 0.19, pct: session)  // inner = 5h session
         NSGraphicsContext.restoreGraphicsState()
 
         let img = NSImage(size: NSSize(width: 18, height: 18))

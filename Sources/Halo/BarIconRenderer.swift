@@ -23,32 +23,29 @@ enum BarIconRenderer {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current!.imageInterpolation = .high
         let c = NSPoint(x: px/2, y: px/2)
-        let width = px * 0.10
+        let width = px * 0.08   // thin rings read as two rings, not a thick arc
+        // Opaque NEUTRAL track that contrasts with the translucent menu bar:
+        // light grey on a dark bar, dark grey on a light bar. (An alpha or
+        // dark-hue track dissolved into the bar, leaving only the arc.)
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let track = NSColor(white: isDark ? 0.62 : 0.42, alpha: 1)
 
         func ring(radius: CGFloat, pct: Double?) {
             let p = pct ?? 0
-            let col = ringColor(p)
-            // Visible full-circle track in the level's hue, so the TWO rings
-            // always read as two rings (not just whatever arc is filled), while
-            // the bright arc shows the actual amount.
             let t = NSBezierPath()
             t.appendArc(withCenter: c, radius: radius, startAngle: 0, endAngle: 360)
             t.lineWidth = width
-            // OPAQUE darkened track (not semi-transparent): the menu bar is
-            // translucent, so an alpha track dissolves into it and only the
-            // bright arc shows. A solid dark-hue track always reads as a ring.
-            let trackCol = col.blended(withFraction: 0.55, of: .black) ?? col
-            trackCol.setStroke(); t.stroke()
+            track.setStroke(); t.stroke()
             guard p > 0 else { return }
             let sweep = 360 * min(max(p, 0), 100) / 100
             let a = NSBezierPath()
             a.appendArc(withCenter: c, radius: radius, startAngle: 90, endAngle: 90 - sweep, clockwise: true)
             a.lineWidth = width
             a.lineCapStyle = .round
-            col.setStroke(); a.stroke()
+            ringColor(p).setStroke(); a.stroke()
         }
-        ring(radius: px * 0.40, pct: week)     // outer = weekly
-        ring(radius: px * 0.19, pct: session)  // inner = 5h session
+        ring(radius: px * 0.39, pct: week)     // outer = weekly
+        ring(radius: px * 0.21, pct: session)  // inner = 5h session
         NSGraphicsContext.restoreGraphicsState()
 
         let img = NSImage(size: NSSize(width: 18, height: 18))

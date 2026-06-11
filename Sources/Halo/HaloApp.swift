@@ -8,38 +8,18 @@ import ServiceManagement
 struct HaloApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    // No SwiftUI scene drives the UI — the status item + popover do (AppKit).
+    // An empty Settings scene satisfies the App protocol without a window.
     var body: some Scene {
-        MenuBarExtra {
-            RootView().environmentObject(AppState.shared)
-        } label: {
-            MenuBarLabel()
-        }
-        .menuBarExtraStyle(.window)
-    }
-}
-
-/// The status-item label: a live double-ring gauge drawn from current usage —
-/// outer ring = weekly %, inner ring = 5h-session %. Observes the monitor so it
-/// redraws on each successful poll. Clicking it opens the dashboard as usual.
-struct MenuBarLabel: View {
-    @ObservedObject var usage = AppState.shared.usage
-
-    var body: some View {
-        let s = usage.usage?.fiveHour?.utilization
-        let w = usage.usage?.sevenDay?.utilization
-        HStack(spacing: 3) {
-            Image(nsImage: BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init)))
-                .renderingMode(.original)
-            if let s, let w {
-                Text("\(s)·\(w)").font(.system(size: 11, weight: .medium))
-            }
-        }
+        Settings { EmptyView() }
     }
 }
 
 // ── App delegate: agent mode + startup ─────────────────────────────────────────
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusController: StatusItemController?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // menubar only, no Dock icon
         if let icns = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
@@ -47,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = dockImg // used by notifications
         }
         AppState.shared.start()
+        statusController = StatusItemController()
     }
 }
 

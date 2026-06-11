@@ -1,0 +1,58 @@
+import AppKit
+import SwiftUI
+import Combine
+
+// Owns the menu-bar status item and the popover. Using NSStatusItem directly
+// (instead of SwiftUI's MenuBarExtra) is what lets the gauge keep its colour —
+// MenuBarExtra renders its label as a monochrome template no matter what.
+@MainActor
+final class StatusItemController {
+    private let statusItem: NSStatusItem
+    private let popover = NSPopover()
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+
+        popover.behavior = .transient
+        popover.contentSize = NSSize(width: 340, height: 480)
+        popover.contentViewController = NSHostingController(
+            rootView: RootView().environmentObject(AppState.shared))
+
+        if let button = statusItem.button {
+            button.imagePosition = .imageLeading
+            button.font = .systemFont(ofSize: 11, weight: .medium)
+            button.target = self
+            button.action = #selector(togglePopover)
+        }
+        refresh()
+
+        // Redraw whenever a poll updates the usage values.
+        AppState.shared.usage.$usage
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
+    }
+
+    private func refresh() {
+        guard let button = statusItem.button else { return }
+        let u = AppState.shared.usage.usage
+        let s = u?.fiveHour?.utilization
+        let w = u?.sevenDay?.utilization
+        let img = BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init))
+        img.isTemplate = false           // colour image, not a template silhouette
+        button.image = img
+        button.title = (s != nil && w != nil) ? " \(s!)·\(w!)" : ""
+    }
+
+    @objc private func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+}

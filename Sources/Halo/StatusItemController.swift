@@ -33,6 +33,12 @@ final class StatusItemController {
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &cancellables)
 
+        // Redraw immediately when the show-percent preference toggles.
+        AppState.shared.$showBarPercent
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
+
         // Robust fallback: refresh on a timer too, so the gauge tracks usage
         // even if the Combine sink ever misses an update.
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -52,7 +58,7 @@ final class StatusItemController {
         let img = BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init), isDark: isDark)
         img.isTemplate = false           // colour image, not a template silhouette
         button.image = img
-        button.title = (s != nil && w != nil) ? " \(s!)·\(w!)" : ""
+        button.title = (AppState.shared.showBarPercent && s != nil && w != nil) ? " \(s!)·\(w!)" : ""
     }
 
     @objc private func togglePopover() {

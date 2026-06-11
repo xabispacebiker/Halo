@@ -35,6 +35,7 @@ final class AppState: ObservableObject {
     @Published var selectedTab: Tab = .usage
     @Published var currency: Currency
     @Published var trendsRange30 = false
+    @Published var showBarPercent: Bool   // show the "s·w" number next to the bar gauge
 
     let usage = UsageMonitor()
     let rules = RulesStore()
@@ -47,6 +48,7 @@ final class AppState: ObservableObject {
 
     private static let currencyKey = "currencyCode"
     private static let rateKey = "fxRate"
+    private static let showPercentKey = "showBarPercent"
 
     init() {
         let code = UserDefaults.standard.string(forKey: Self.currencyKey) ?? "EUR"
@@ -54,6 +56,12 @@ final class AppState: ObservableObject {
         var c = base
         if let r = UserDefaults.standard.object(forKey: Self.rateKey) as? Double { c.rate = r }
         self.currency = c
+        self.showBarPercent = UserDefaults.standard.object(forKey: Self.showPercentKey) as? Bool ?? true
+    }
+
+    func setShowBarPercent(_ v: Bool) {
+        showBarPercent = v
+        UserDefaults.standard.set(v, forKey: Self.showPercentKey)
     }
 
     func start() {

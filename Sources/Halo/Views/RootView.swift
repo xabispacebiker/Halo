@@ -64,6 +64,9 @@ struct RootView: View {
             Button("Switch account…") { state.usage.logOut(thenLogin: true) }
             Button("Log out (disconnect Claude.ai)") { state.usage.logOut() }
             Divider()
+            Toggle("Show % in menu bar", isOn: Binding(
+                get: { state.showBarPercent },
+                set: { state.setShowBarPercent($0) }))
             Picker("Currency", selection: Binding(
                 get: { state.currency.code },
                 set: { code in state.setCurrency(code == "USD" ? .usd : code == "GBP" ? .gbp : .eur) })) {

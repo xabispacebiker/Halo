@@ -1,0 +1,207 @@
+import SwiftUI
+
+// ── Progress ring ──────────────────────────────────────────────────────────────
+
+struct ProgressRing: View {
+    let pct: Double
+    var size: CGFloat = 88
+    var lineWidth: CGFloat = 9
+
+    private var clamped: Double { min(max(pct, 0), 100) }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.ringTrack, lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: clamped / 100)
+                .stroke(Theme.ringColor(clamped),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.easeOut(duration: 0.55), value: clamped)
+            VStack(spacing: 1) {
+                Text("\(Int(clamped.rounded()))%")
+                    .font(.serifNumber(size * 0.27))
+                    .foregroundStyle(Theme.ringColor(clamped))
+                Text("used")
+                    .font(.system(size: size * 0.12, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// ── Card surface ───────────────────────────────────────────────────────────────
+
+struct ClaudeCard: ViewModifier {
+    var padding: CGFloat = 12
+    var radius: CGFloat = 12
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .stroke(Theme.border, lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func claudeCard(padding: CGFloat = 12, radius: CGFloat = 12) -> some View {
+        modifier(ClaudeCard(padding: padding, radius: radius))
+    }
+}
+
+// ── Small building blocks ──────────────────────────────────────────────────────
+
+struct SectionLabel: View {
+    let text: String
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 9.5, weight: .bold))
+            .tracking(0.8)
+            .foregroundStyle(Theme.muted)
+    }
+}
+
+struct StatRow: View {
+    let icon: String
+    let name: String
+    let value: String
+    var emphasised = false
+    var help: String? = nil
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 18)
+            Text(name).font(.system(size: 12.5)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 13, weight: .semibold, design: emphasised ? .serif : .default))
+                .foregroundStyle(emphasised ? Theme.accent : Theme.text)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 11)
+        .help(help ?? "")
+    }
+}
+
+/// A vertically grouped list of StatRows sharing one rounded card with hairlines.
+struct GroupedRows<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(spacing: 0) {
+            _VariadicView.Tree(GroupLayout()) { content }
+        }
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border, lineWidth: 1))
+    }
+
+    private struct GroupLayout: _VariadicView.MultiViewRoot {
+        @ViewBuilder func body(children: _VariadicView.Children) -> some View {
+            let last = children.last?.id
+            ForEach(children) { child in
+                child
+                if child.id != last {
+                    Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, 11)
+                }
+            }
+        }
+    }
+}
+
+// ── Connect / signed-out card (no spinner when signed out) ─────────────────────
+
+struct ConnectCard: View {
+    enum Mode { case checking, loading, signedOut }
+    let mode: Mode
+    var onSignIn: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 12) {
+            switch mode {
+            case .checking:
+                ProgressView().controlSize(.small)
+                Text("Checking session…").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            case .loading:
+                // Signed in — waiting for the usage endpoint. Spinner is honest here.
+                ProgressView().controlSize(.small)
+                Text("Loading usage…")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                Text("You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.")
+                    .font(.system(size: 11)).multilineTextAlignment(.center).foregroundStyle(Theme.muted)
+            case .signedOut:
+                Image(systemName: "person.crop.circle.badge.questionmark")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(Theme.faint)
+                Text("Not signed in to Claude.ai")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                Text("Usage limits live in your account.\nSign in once to track them.")
+                    .font(.system(size: 11))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.muted)
+                Button(action: onSignIn) {
+                    Text("Sign in")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .padding(.horizontal, 18).padding(.vertical, 7)
+                        .background(Theme.accent)
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+    }
+}
+
+// ── Reset countdown formatting ─────────────────────────────────────────────────
+
+enum Format {
+    static func countdown(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "—" }
+        // ISO date → relative; otherwise show the scraped string verbatim.
+        if raw.first == "2", let date = ISO8601DateFormatter().date(from: raw)
+            ?? iso8601Frac.date(from: raw) {
+            let diff = date.timeIntervalSinceNow
+            if diff <= 0 { return "soon" }
+            let h = Int(diff) / 3600, m = (Int(diff) % 3600) / 60
+            if h >= 24 { return "\(h / 24)d \(h % 24)h" }
+            return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+        }
+        return raw
+    }
+
+    private static let iso8601Frac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+
+    static func tokens(_ n: Int) -> String {
+        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
+        if n >= 1_000 { return "\(Int((Double(n) / 1000).rounded()))K" }
+        return "\(n)"
+    }
+
+    static func num(_ n: Int) -> String {
+        let f = NumberFormatter(); f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+
+    static func ago(_ date: Date?) -> String {
+        guard let date else { return "—" }
+        let s = Int(Date().timeIntervalSince(date))
+        if s < 5 { return "just now" }
+        if s < 60 { return "\(s)s ago" }
+        if s < 3600 { return "\(s / 60)m ago" }
+        return "\(s / 3600)h ago"
+    }
+}

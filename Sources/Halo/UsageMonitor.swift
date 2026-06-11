@@ -1,0 +1,280 @@
+import Foundation
+import WebKit
+import AppKit
+
+// ── Usage models ───────────────────────────────────────────────────────────────
+
+struct UsageBucket: Equatable {
+    var utilization: Int?
+    var resetsAt: String?
+}
+
+struct ExtraUsage: Equatable {
+    var spent: String?
+    var utilization: Int?
+    var resetsAt: String?
+    var limit: String?
+}
+
+struct UsageData: Equatable {
+    var fiveHour: UsageBucket?
+    var sevenDay: UsageBucket?
+    var extra: ExtraUsage?
+    // Account-side weekly limit per model (keys: "opus"/"sonnet"/…), when the
+    // plan exposes them (seven_day_opus, seven_day_sonnet, …).
+    var weeklyByModel: [String: UsageBucket] = [:]
+}
+
+// ── Monitor ────────────────────────────────────────────────────────────────────
+// A hidden, persistent WKWebView signed into claude.ai. Usage is read from the
+// same /api/usage endpoint the web app uses (locale-independent, no scraping).
+// The cookies live in WKWebsiteDataStore.default() so the session survives
+// relaunches; sign-in happens once in a real window.
+
+@MainActor
+final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
+    @Published var usage: UsageData?
+    @Published var hasSession = false
+    @Published var lastUpdated: Date?
+    @Published var checking = true   // true until the first session check resolves
+
+    /// Fired after every successful usage read (for threshold notifications).
+    var onUsage: ((UsageData) -> Void)?
+
+    private let store = WKWebsiteDataStore.default()
+    private var hiddenWeb: WKWebView!
+    private var hiddenHost: NSWindow!
+    private var loginWindow: NSWindow?
+    private var loginWeb: WKWebView?
+    private var pollTimer: Timer?
+    private var loginPollTimer: Timer?
+    private var hiddenReady = false
+    private var orgId: String?   // resolved once from /api/organizations
+
+    private let homeURL = URL(string: "https://claude.ai/new")!
+    private let usagePath = "/api/usage"
+
+    override init() {
+        super.init()
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = store
+        hiddenWeb = WKWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 360), configuration: cfg)
+        hiddenWeb.navigationDelegate = self
+        // Keep it in an off-screen borderless window so WebKit doesn't throttle it.
+        hiddenHost = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 480, height: 360),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        hiddenHost.contentView = hiddenWeb
+        hiddenHost.orderOut(nil)
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        refreshSession { [weak self] signedIn in
+            guard let self else { return }
+            if signedIn {
+                self.loadHiddenThenPoll()
+            } else {
+                self.openLogin()
+            }
+        }
+    }
+
+    func log(_ s: String) {
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + s + "\n"
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".halo")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("debug.log")
+        guard let data = line.data(using: .utf8) else { return }
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(data); try? h.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
+    private func refreshSession(_ done: ((Bool) -> Void)? = nil) {
+        store.httpCookieStore.getAllCookies { [weak self] cookies in
+            guard let self else { return }
+            let signedIn = cookies.contains { $0.name == "sessionKey" && !$0.value.isEmpty }
+            self.log("refreshSession: cookies=[\(cookies.map(\.name).joined(separator: ","))] sessionKey=\(signedIn)")
+            self.hasSession = signedIn
+            self.checking = false
+            if !signedIn { self.usage = nil }
+            done?(signedIn)
+        }
+    }
+
+    private func loadHiddenThenPoll() {
+        hiddenReady = false
+        hiddenWeb.load(URLRequest(url: homeURL))
+        startPolling()
+    }
+
+    private func startPolling() {
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollUsage() }
+        }
+        // First read shortly after the page settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.pollUsage() }
+    }
+
+    // MARK: Usage read
+
+    // Usage moved from /api/usage to /api/organizations/{uuid}/usage. We resolve
+    // the org UUID once (cached), then hit the org-scoped endpoint each poll.
+    private static let fetchJS = """
+    async function tryGet(u){
+      try { const r = await fetch(u, { credentials:'include', headers:{Accept:'application/json'} });
+            const t = await r.text(); return { status:r.status, finalUrl:r.url, body:t.slice(0,8000) }; }
+      catch(e){ return { error:String(e) }; }
+    }
+    let oid = org;
+    if (!oid) {
+      const orgs = await tryGet('/api/organizations');
+      if (orgs.status === 401 || (orgs.finalUrl||'').includes('/login')) return JSON.stringify({ auth:false });
+      try { const a = JSON.parse(orgs.body); if (Array.isArray(a) && a.length) oid = (a.find(o=>!o.api_disabled)||a[0]).uuid; } catch(e){}
+    }
+    if (!oid) return JSON.stringify({ error:'no-org' });
+    const u = await tryGet('/api/organizations/' + oid + '/usage');
+    return JSON.stringify({ orgId:oid, usage:u });
+    """
+
+    private func pollUsage() {
+        guard hiddenReady else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let value = try? await self.hiddenWeb.callAsyncJavaScript(
+                Self.fetchJS, arguments: ["org": self.orgId ?? ""], in: nil, contentWorld: .page)
+            guard let text = value as? String, let data = text.data(using: .utf8),
+                  let resp = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return
+            }
+            if resp["auth"] != nil { self.log("poll: auth expired"); self.handleAuthExpired(); return }
+            if let err = resp["error"] as? String { self.log("poll: \(err)"); return }
+            if let oid = resp["orgId"] as? String { self.orgId = oid }
+            guard let u = resp["usage"] as? [String: Any] else { return }
+            let status = u["status"] as? Int ?? 0
+            let final = u["finalUrl"] as? String ?? ""
+            if status == 401 || status == 403 || final.contains("/login") {
+                self.log("poll: auth expired"); self.handleAuthExpired(); return
+            }
+            guard (200..<300).contains(status),
+                  let bd = (u["body"] as? String)?.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: bd) as? [String: Any],
+                  let parsed = Self.parse(json) else {
+                self.log("poll: usage not parseable (status \(status))")
+                return
+            }
+            self.usage = parsed
+            self.hasSession = true
+            self.lastUpdated = Date()
+            self.onUsage?(parsed)
+            self.log("poll OK: 5h=\(parsed.fiveHour?.utilization.map(String.init) ?? "—")% 7d=\(parsed.sevenDay?.utilization.map(String.init) ?? "—")%")
+        }
+    }
+
+    private func handleAuthExpired() {
+        hasSession = false
+        usage = nil
+        pollTimer?.invalidate(); pollTimer = nil
+        openLogin()
+    }
+
+    static func parse(_ json: [String: Any]) -> UsageData? {
+        func bucket(_ key: String) -> UsageBucket? {
+            guard let o = json[key] as? [String: Any] else { return nil }
+            let util = (o["utilization"] as? Int) ?? (o["used"] as? Int)
+                ?? (o["utilization"] as? Double).map { Int($0.rounded()) }
+            let reset = (o["resets_at"] as? String) ?? (o["reset_at"] as? String)
+            if util == nil && reset == nil { return nil }
+            return UsageBucket(utilization: util, resetsAt: reset)
+        }
+        let fh = bucket("five_hour")
+        let sd = bucket("seven_day")
+        guard fh != nil || sd != nil else { return nil }
+
+        var extra: ExtraUsage?
+        if let e = json["extra_usage"] as? [String: Any], (e["is_enabled"] as? Bool) == true {
+            let spent = Double((e["used_credits"] as? Int) ?? 0) / 100
+            let limit = (e["monthly_limit"] as? Int).map { Double($0) / 100 }
+            extra = ExtraUsage(
+                spent: String(format: "€%.2f", spent),
+                utilization: limit.map { Int(min(100, ($0 == 0 ? 0 : (spent / $0 * 100)).rounded())) },
+                resetsAt: e["resets_at"] as? String,
+                limit: limit.map { String(format: "€%.2f", $0) }
+            )
+        }
+        var weeklyByModel: [String: UsageBucket] = [:]
+        for m in ["opus", "sonnet", "haiku", "fable"] {
+            if let b = bucket("seven_day_\(m)") { weeklyByModel[m] = b }
+        }
+        return UsageData(fiveHour: fh, sevenDay: sd, extra: extra, weeklyByModel: weeklyByModel)
+    }
+
+    // MARK: Login window
+
+    func openLogin() {
+        if let w = loginWindow { w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return }
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = store
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 980, height: 720), configuration: cfg)
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                           backing: .buffered, defer: false)
+        win.title = "Sign in to Claude"
+        win.contentView = web
+        win.center()
+        win.isReleasedWhenClosed = false
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        web.load(URLRequest(url: URL(string: "https://claude.ai/login")!))
+        loginWindow = win
+        loginWeb = web
+
+        // Poll the cookie store while the window is open; close as soon as we see a session.
+        loginPollTimer?.invalidate()
+        loginPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkLoginCookies() }
+        }
+    }
+
+    private func checkLoginCookies() {
+        store.httpCookieStore.getAllCookies { [weak self] cookies in
+            guard let self, cookies.contains(where: { $0.name == "sessionKey" && !$0.value.isEmpty }) else { return }
+            self.loginPollTimer?.invalidate(); self.loginPollTimer = nil
+            self.loginWindow?.close()
+            self.loginWindow = nil
+            self.loginWeb = nil
+            self.hasSession = true
+            self.loadHiddenThenPoll()
+        }
+    }
+
+    // MARK: Disconnect
+
+    /// Wipe cookies/storage and stop polling. The UI returns to the signed-out state.
+    func logOut(thenLogin: Bool = false) {
+        pollTimer?.invalidate(); pollTimer = nil
+        usage = nil
+        hasSession = false
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        store.removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
+            guard let self else { return }
+            if thenLogin { self.openLogin() }
+        }
+    }
+
+    // MARK: WKNavigationDelegate
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in
+            if webView == self.hiddenWeb {
+                self.log("hidden webview loaded: \(webView.url?.absoluteString ?? "?")")
+                self.hiddenReady = true
+                self.pollUsage()
+            }
+        }
+    }
+}

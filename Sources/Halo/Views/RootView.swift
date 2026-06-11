@@ -1,0 +1,156 @@
+import SwiftUI
+import AppKit
+
+func loadAppImage() -> NSImage {
+    if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "png"),
+       let img = NSImage(contentsOf: url) { return img }
+    return NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil) ?? NSImage()
+}
+
+func loadBarImage() -> NSImage {
+    if let url = Bundle.module.url(forResource: "BarIcon", withExtension: "png"),
+       let img = NSImage(contentsOf: url) { return img }
+    return NSImage(systemSymbolName: "circle.dashed", accessibilityDescription: nil) ?? NSImage()
+}
+
+struct RootView: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(Theme.hairline)
+            tabBar
+            Divider().overlay(Theme.hairline)
+            content
+            Divider().overlay(Theme.hairline)
+            footer
+        }
+        .frame(width: 340, height: 480)
+        .background(Theme.bg)
+        .environment(\.colorScheme, .light) // honour dynamic colours; comment out to follow system
+        .preferredColorScheme(nil)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: loadAppImage())
+                .resizable().interpolation(.high)
+                .frame(width: 22, height: 22)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Halo")
+                    .font(.system(size: 15, weight: .semibold, design: .serif))
+                    .foregroundStyle(Theme.text)
+                Text("Claude metrics")
+                    .font(.system(size: 9, weight: .medium)).tracking(0.4)
+                    .foregroundStyle(Theme.faint)
+            }
+            Spacer()
+            settingsMenu
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
+    private var settingsMenu: some View {
+        Menu {
+            Button { NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!) } label: {
+                Label("Open usage page", systemImage: "safari")
+            }
+            Divider()
+            Button("Switch account…") { state.usage.logOut(thenLogin: true) }
+            Button("Log out (disconnect Claude.ai)") { state.usage.logOut() }
+            Divider()
+            Picker("Currency", selection: Binding(
+                get: { state.currency.code },
+                set: { code in state.setCurrency(code == "USD" ? .usd : code == "GBP" ? .gbp : .eur) })) {
+                Text("Euro (€)").tag("EUR")
+                Text("US Dollar ($)").tag("USD")
+                Text("Pound (£)").tag("GBP")
+            }
+            Toggle("Launch at login", isOn: Binding(
+                get: { LaunchAtLogin.isEnabled },
+                set: { LaunchAtLogin.isEnabled = $0 }))
+            Divider()
+            Button("Notifications…") { state.openSettings() }
+            Divider()
+            Button("Quit Halo") { NSApp.terminate(nil) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    // MARK: Tabs
+
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(Tab.allCases) { tab in
+                let active = state.selectedTab == tab
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { state.selectedTab = tab }
+                } label: {
+                    VStack(spacing: 5) {
+                        Text(tab.title)
+                            .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                            .foregroundStyle(active ? Theme.accent : Theme.muted)
+                        Rectangle()
+                            .fill(active ? Theme.accent : .clear)
+                            .frame(height: 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        Group {
+            switch state.selectedTab {
+            case .usage:
+                ScrollView { UsageView().padding(14) }
+            case .code:
+                ScrollView { CodeView().padding(14) }
+            case .trends:
+                TrendsView().padding(14)
+            case .spotlight:
+                SpotlightView().padding(14)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            HStack {
+                Text(state.usage.lastUpdated != nil ? "Updated \(Format.ago(state.usage.lastUpdated))" : "Local data only")
+                    .font(.system(size: 10)).foregroundStyle(Theme.muted)
+                Spacer()
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(state.usage.hasSession ? Theme.ringLow : Theme.faint)
+                        .frame(width: 7, height: 7)
+                    Text(state.usage.hasSession ? "live" : "offline")
+                        .font(.system(size: 10)).foregroundStyle(Theme.muted)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+        }
+    }
+}

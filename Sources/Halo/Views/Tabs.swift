@@ -158,7 +158,7 @@ struct CodeView: View {
                 StatRow(icon: "creditcard", name: "Est. API cost", value: c.format(w.cost), emphasised: true,
                         help: "Estimate at Claude's API list prices — not your subscription bill.")
                 StatRow(icon: "cpu", name: "Top model", value: t.topModel, emphasised: true)
-                StatRow(icon: "flame.fill", name: "Streak", value: "\(w.streak) day\(w.streak == 1 ? "" : "s")", emphasised: true)
+                StatRow(icon: "flame.fill", name: "Streak", value: w.streak == 0 ? "—" : "\(w.streak) day\(w.streak == 1 ? "" : "s")", emphasised: true)
             }
         }
     }

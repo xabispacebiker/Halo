@@ -25,7 +25,8 @@ struct Currency: Equatable {
     static let gbp = Currency(code: "GBP", symbol: "£", rate: 0.79)
 
     func format(_ usd: Double, decimals: Int = 2) -> String {
-        symbol + String(format: "%.\(decimals)f", usd * rate)
+        if usd == 0 { return "—" }   // no data yet → dash, not "€0.00"
+        return symbol + String(format: "%.\(decimals)f", usd * rate)
     }
 }
 

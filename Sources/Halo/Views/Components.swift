@@ -185,13 +185,16 @@ enum Format {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
     }()
 
+    // 0 → "—" so an empty value reads as "no data yet", not as a broken zero.
     static func tokens(_ n: Int) -> String {
+        if n == 0 { return "—" }
         if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
         if n >= 1_000 { return "\(Int((Double(n) / 1000).rounded()))K" }
         return "\(n)"
     }
 
     static func num(_ n: Int) -> String {
+        if n == 0 { return "—" }
         let f = NumberFormatter(); f.numberStyle = .decimal
         return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }

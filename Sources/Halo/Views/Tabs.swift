@@ -109,7 +109,9 @@ struct SwipeCarousel<Page: View>: View {
                 let w = geo.size.width
                 HStack(spacing: 0) {
                     ForEach(names, id: \.self) { name in
-                        page(name).frame(width: w, alignment: .leading)
+                        page(name)
+                            .frame(width: w, height: height, alignment: .leading)
+                            .contentShape(Rectangle())   // whole page is draggable, not just the text
                     }
                 }
                 .offset(x: -CGFloat(index) * w + dragX)

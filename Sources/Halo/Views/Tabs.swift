@@ -291,6 +291,7 @@ struct TrendsView: View {
             }
             HStack(spacing: 6) {
                 Text("Total").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                legend("3-day trend")
                 Spacer()
                 Text(state.currency.format(total)).font(.serifNumber(15)).foregroundStyle(Theme.accent)
                 if avgDay > 0 {
@@ -304,6 +305,17 @@ struct TrendsView: View {
                 .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // Small inline legend: a coloured line swatch + dot, then a label.
+    private func legend(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            ZStack {
+                Capsule().fill(Theme.trendLine).frame(width: 13, height: 2)
+                Circle().fill(Theme.trendLine).frame(width: 4, height: 4)
+            }.frame(width: 13)
+            Text(text).font(.system(size: 9)).foregroundStyle(Theme.muted)
+        }
     }
 
     // Vertical bars per project (matches the cost chart), with a cumulative-share
@@ -320,7 +332,8 @@ struct TrendsView: View {
         }()
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SectionLabel(text: "By project · this week")
+                SectionLabel(text: "By project")
+                legend("cumulative %")
                 Spacer()
                 if let last = pareto.last, last > 0 {
                     Text("top \(items.count) = \(Int((last * 100).rounded()))%")
@@ -365,7 +378,7 @@ struct TrendsView: View {
 struct BarLineOverlay: View {
     let values: [Double]
     let spacing: CGFloat
-    var color: Color = Theme.text
+    var color: Color = Theme.trendLine
 
     var body: some View {
         GeometryReader { geo in

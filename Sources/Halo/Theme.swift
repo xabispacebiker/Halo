@@ -41,6 +41,7 @@ enum Theme {
     // Brand
     static let accent   = Color(light: 0xCC785C, dark: 0xD98E72) // Claude coral
     static let accentSoft = Color(light: 0xF3E3DB, dark: 0x3A2C26)
+    static let trendLine  = Color(light: 0x8A3D24, dark: 0xF0B49A) // deep/light coral — overlay lines on coral bars
 
     // Usage ring semantics (warm-leaning)
     static let ringLow  = Color(light: 0x6A9B7C, dark: 0x7FB295) // sage green

@@ -71,19 +71,33 @@ struct WeeklyByModelCard: View {
     }
     private var activeModel: String? { current ?? names.first }
 
+    private func go(_ delta: Int) {
+        guard let cur = activeModel, let i = names.firstIndex(of: cur) else { current = names.first; return }
+        let j = max(0, min(names.count - 1, i + delta))
+        withAnimation(.easeInOut(duration: 0.2)) { current = names[j] }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
                     .foregroundStyle(Theme.muted)
                 Spacer()
                 if names.count > 1 {
+                    Button { go(-1) } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
+                    }.buttonStyle(.plain).foregroundStyle(Theme.muted)
                     HStack(spacing: 4) {
                         ForEach(names, id: \.self) { name in
                             Circle().fill(name == activeModel ? Theme.accent : Theme.border)
                                 .frame(width: 5, height: 5)
+                                .contentShape(Rectangle())
+                                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { current = name } }
                         }
                     }
+                    Button { go(1) } label: {
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                    }.buttonStyle(.plain).foregroundStyle(Theme.muted)
                 }
             }
             // One model per page, full width, paged horizontal swipe.

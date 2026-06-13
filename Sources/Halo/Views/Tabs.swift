@@ -1,5 +1,21 @@
 import SwiftUI
 
+// Folder names under ~/.claude/projects encode the cwd ("/" → "-"); show a
+// readable tail (drop the "Users/<user>" prefix, keep the last segments).
+func prettyProjectName(_ raw: String) -> String {
+    var parts = raw.split(separator: "-").map(String.init).filter { !$0.isEmpty }
+    if parts.first == "Users" { parts.removeFirst(); if !parts.isEmpty { parts.removeFirst() } }
+    return parts.isEmpty ? raw : parts.suffix(3).joined(separator: "-")
+}
+
+// Top projects by tokens this week (shared by Trends chart + Spotlight list).
+@MainActor func topProjectsThisWeek(_ state: AppState, limit: Int = 5) -> [(key: String, value: ModelUse)] {
+    Array(state.code.weekByProject
+        .filter { $0.value.tokens > 0 }
+        .sorted { $0.value.tokens > $1.value.tokens }
+        .prefix(limit))
+}
+
 // ── Usage ──────────────────────────────────────────────────────────────────────
 
 struct UsageView: View {
@@ -208,37 +224,37 @@ struct TrendsView: View {
                 Text(state.currency.format(total)).font(.serifNumber(15)).foregroundStyle(Theme.accent)
             }
             BarChart(data: data, todayKey: todayKey, currency: state.currency)
-                .frame(height: 128)
-            topProjects
+                .frame(height: 118)
+            projectChart
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    // Folder names encode the cwd ("/" → "-"); show the tail as a readable name.
-    private func prettyProject(_ raw: String) -> String {
-        var parts = raw.split(separator: "-").map(String.init).filter { !$0.isEmpty }
-        if parts.first == "Users" { parts.removeFirst(); if !parts.isEmpty { parts.removeFirst() } }
-        return parts.isEmpty ? raw : parts.suffix(3).joined(separator: "-")
-    }
-
-    private var topProjects: some View {
-        let items = Array(state.code.weekByProject
-            .filter { $0.value.tokens > 0 }
-            .sorted { $0.value.tokens > $1.value.tokens }
-            .prefix(5))
-        return VStack(alignment: .leading, spacing: 5) {
-            SectionLabel(text: "Top projects · this week").padding(.top, 4)
+    // Horizontal bars: share of this week's tokens per project.
+    private var projectChart: some View {
+        let items = topProjectsThisWeek(state)
+        let maxTok = max(items.first?.value.tokens ?? 1, 1)
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "By project · this week").padding(.top, 4)
             if items.isEmpty {
                 Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
             } else {
                 ForEach(items, id: \.key) { item in
-                    HStack(spacing: 8) {
-                        Text(prettyProject(item.key)).font(.system(size: 12)).foregroundStyle(Theme.text)
-                            .lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 8)
-                        Text(state.currency.format(item.value.cost)).font(.system(size: 10)).foregroundStyle(Theme.muted)
-                        Text(Format.tokens(item.value.tokens)).font(.system(size: 12, weight: .semibold, design: .serif))
-                            .foregroundStyle(Theme.accent).frame(width: 56, alignment: .trailing)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(prettyProjectName(item.key)).font(.system(size: 10.5)).foregroundStyle(Theme.muted)
+                                .lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 6)
+                            Text(Format.tokens(item.value.tokens))
+                                .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.accent)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.ringTrack).frame(height: 6)
+                                Capsule().fill(Theme.accent)
+                                    .frame(width: max(4, geo.size.width * CGFloat(item.value.tokens) / CGFloat(maxTok)), height: 6)
+                            }
+                        }.frame(height: 6)
                     }
                 }
             }
@@ -297,7 +313,7 @@ struct SpotlightView: View {
     private var hero: Metric { metrics[featured % metrics.count] }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 13) {
             // Featured metric, large. Tap cycles to the next one.
             VStack(spacing: 5) {
                 Text(hero.label.uppercased())
@@ -335,6 +351,29 @@ struct SpotlightView: View {
                     .buttonStyle(.plain)
                 }
             }
+
+            // Top projects this week — as data (the chart of the same lives in Trends).
+            VStack(alignment: .leading, spacing: 6) {
+                SectionLabel(text: "Top projects · this week")
+                let items = topProjectsThisWeek(state)
+                if items.isEmpty {
+                    Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ForEach(items, id: \.key) { item in
+                        HStack(spacing: 8) {
+                            Circle().fill(Theme.accent).frame(width: 5, height: 5)
+                            Text(prettyProjectName(item.key)).font(.system(size: 12)).foregroundStyle(Theme.text)
+                                .lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Text(state.currency.format(item.value.cost)).font(.system(size: 10)).foregroundStyle(Theme.muted)
+                            Text(Format.tokens(item.value.tokens)).font(.system(size: 12, weight: .semibold, design: .serif))
+                                .foregroundStyle(Theme.accent).frame(width: 54, alignment: .trailing)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

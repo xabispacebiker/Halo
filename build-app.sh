@@ -52,18 +52,25 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "▸ Signing (ad-hoc)…"
-xattr -cr "$OUT"
-codesign --force --deep --sign - "$OUT" >/dev/null
-codesign --verify --verbose=1 "$OUT" 2>&1 | tail -1
+# dist/ sits under a file provider (iCloud/Drive) that RE-STAMPS
+# com.apple.FinderInfo / fileprovider xattrs the instant a file is created
+# there. codesign rejects them ("resource fork / Finder information") and they
+# can't be stripped in place. So clone the bundle to a temp dir OUTSIDE the file
+# provider, drop all xattrs (ditto --noextattr) and sign THERE.
+SIGNED="${TMPDIR:-/tmp}/${APP_NAME}-signed.app"
+rm -rf "$SIGNED"
+ditto --noextattr --noqtn "$OUT" "$SIGNED"
+codesign --force --deep --sign - "$SIGNED" >/dev/null
+codesign --verify --verbose=1 "$SIGNED" 2>&1 | tail -1
 
-SIZE=$(du -sh "$OUT" | cut -f1)
-echo "▸ Built ${OUT} (${SIZE})"
+SIZE=$(du -sh "$SIGNED" | cut -f1)
+echo "▸ Built ${APP_NAME}.app (${SIZE})"
 
 if [[ "${1:-}" == "install" ]]; then
   echo "▸ Installing to /Applications…"
   pkill -f "/Applications/${APP_NAME}.app/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
   sleep 1
   rm -rf "/Applications/${APP_NAME}.app"
-  ditto "$OUT" "/Applications/${APP_NAME}.app"
+  ditto "$SIGNED" "/Applications/${APP_NAME}.app"
   echo "▸ Installed."
 fi

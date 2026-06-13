@@ -22,7 +22,11 @@ struct UsageView: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
-        if let u = state.usage.usage {
+        // Wait for BOTH the account usage and the first local stats scan before
+        // revealing any card, then show them all at once. Otherwise the 5h/7d
+        // cards appear first and "weekly by model" shoves them upward when its
+        // (slower) local data finally lands — a visible jump on every launch.
+        if let u = state.usage.usage, state.statsLoaded {
             VStack(spacing: 10) {
                 if let fh = u.fiveHour { UsageCard(title: "Session · 5-Hour", bucket: fh) }
                 if let sd = u.sevenDay { UsageCard(title: "Weekly · 7-Day", bucket: sd) }
@@ -31,12 +35,10 @@ struct UsageView: View {
                 }
                 if let ex = u.extra { ExtraUsageCard(extra: ex) }
             }
-        } else if state.usage.checking {
-            ConnectCard(mode: .checking)
-        } else if state.usage.hasSession {
-            ConnectCard(mode: .loading)            // signed in, waiting for usage data
-        } else {
+        } else if !state.usage.hasSession && !state.usage.checking {
             ConnectCard(mode: .signedOut) { state.usage.openLogin() }
+        } else {
+            ConnectCard(mode: state.usage.checking ? .checking : .loading)
         }
     }
 }
@@ -73,11 +75,73 @@ struct UsageCard: View {
     }
 }
 
+// A horizontally paged carousel that ANIMATES LIVE as you drag: the strip
+// follows the cursor and springs to the nearest page on release. A click-drag
+// with no live feedback felt unresponsive, and ScrollView paging doesn't react
+// to mouse drags inside an NSPopover — so we move an HStack by hand.
+struct SwipeCarousel<Page: View>: View {
+    let title: String
+    let names: [String]
+    var height: CGFloat = 56
+    @ViewBuilder let page: (String) -> Page
+
+    @State private var index = 0
+    @State private var dragX: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                if names.count > 1 {
+                    HStack(spacing: 5) {
+                        ForEach(names.indices, id: \.self) { i in
+                            Circle().fill(i == index ? Theme.accent : Theme.border)
+                                .frame(width: 6, height: 6)
+                                .contentShape(Rectangle())
+                                .onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { index = i } }
+                        }
+                    }
+                }
+            }
+            GeometryReader { geo in
+                let w = geo.size.width
+                HStack(spacing: 0) {
+                    ForEach(names, id: \.self) { name in
+                        page(name).frame(width: w, alignment: .leading)
+                    }
+                }
+                .offset(x: -CGFloat(index) * w + dragX)
+                .gesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { v in
+                            var dx = v.translation.width
+                            // Rubber-band past the first / last page so it still "gives".
+                            if (index == 0 && dx > 0) || (index == names.count - 1 && dx < 0) { dx *= 0.35 }
+                            dragX = dx
+                        }
+                        .onEnded { v in
+                            let threshold = w * 0.18
+                            var ni = index
+                            if v.translation.width < -threshold { ni = min(names.count - 1, index + 1) }
+                            else if v.translation.width > threshold { ni = max(0, index - 1) }
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { index = ni; dragX = 0 }
+                        }
+                )
+            }
+            .frame(height: height)
+            .clipped()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: names) { _, new in if index >= new.count { index = max(0, new.count - 1) } }
+    }
+}
+
 struct WeeklyByModelCard: View {
     let accountPct: [String: UsageBucket]   // account weekly % per model (opus/sonnet…)
     let local: [String: ModelUse]           // local tokens/cost per model this week
     let currency: Currency
-    @State private var current: String?     // model currently paged into view
 
     // All models you've used this week, busiest first.
     private var names: [String] {
@@ -85,71 +149,25 @@ struct WeeklyByModelCard: View {
              .sorted { $0.value.tokens > $1.value.tokens }
              .map(\.key)
     }
-    private var activeModel: String? { current ?? names.first }
-
-    private func go(_ delta: Int) {
-        guard let cur = activeModel, let i = names.firstIndex(of: cur) else { current = names.first; return }
-        let j = max(0, min(names.count - 1, i + delta))
-        withAnimation(.easeInOut(duration: 0.2)) { current = names[j] }
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                    .foregroundStyle(Theme.muted)
-                Spacer()
-                if names.count > 1 {
-                    HStack(spacing: 5) {
-                        ForEach(names, id: \.self) { name in
-                            Circle().fill(name == activeModel ? Theme.accent : Theme.border)
-                                .frame(width: 6, height: 6)
-                                .contentShape(Rectangle())
-                                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { current = name } }
-                        }
+        SwipeCarousel(title: "WEEKLY BY MODEL", names: names) { name in
+            let use = local[name] ?? ModelUse()
+            let pct = accountPct[name]?.utilization
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                    if let pct {
+                        Text("\(pct)% limit").font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Theme.ringColor(Double(pct)))
                     }
                 }
+                Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
+                Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
             }
-            // One model per page, full width, paged horizontal swipe.
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
-                    ForEach(names, id: \.self) { name in
-                        page(name).containerRelativeFrame(.horizontal)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $current)
-            .frame(height: 56)
-            // Drag the card sideways to change model (trackpad scroll inside a
-            // menu-bar popover is unreliable; a click-drag is dependable).
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 12).onEnded { v in
-                    if v.translation.width <= -24 { go(1) }
-                    else if v.translation.width >= 24 { go(-1) }
-                }
-            )
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
-    }
-
-    private func page(_ name: String) -> some View {
-        let use = local[name] ?? ModelUse()
-        let pct = accountPct[name]?.utilization
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
-                if let pct {
-                    Text("\(pct)% limit").font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Theme.ringColor(Double(pct)))
-                }
-            }
-            Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
-            Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -159,75 +177,31 @@ struct WeeklyByProjectCard: View {
     let projects: [(key: String, value: ModelUse)]   // sorted desc, top N
     let totalTokens: Int                              // whole week, for share %
     let currency: Currency
-    @State private var current: String?
 
     private var names: [String] { projects.map(\.key) }
-    private var activeName: String? { current ?? names.first }
-
-    private func go(_ delta: Int) {
-        guard let cur = activeName, let i = names.firstIndex(of: cur) else { current = names.first; return }
-        let j = max(0, min(names.count - 1, i + delta))
-        withAnimation(.easeInOut(duration: 0.2)) { current = names[j] }
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("TOP PROJECTS · THIS WEEK").font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                    .foregroundStyle(Theme.muted)
-                Spacer()
-                if names.count > 1 {
-                    HStack(spacing: 5) {
-                        ForEach(names, id: \.self) { name in
-                            Circle().fill(name == activeName ? Theme.accent : Theme.border)
-                                .frame(width: 6, height: 6)
-                                .contentShape(Rectangle())
-                                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { current = name } }
-                        }
-                    }
+        SwipeCarousel(title: "TOP PROJECTS · THIS WEEK", names: names) { key in
+            let use = projects.first { $0.key == key }?.value ?? ModelUse()
+            let rank = (names.firstIndex(of: key) ?? 0) + 1
+            let share = totalTokens > 0 ? Int((Double(use.tokens) / Double(totalTokens) * 100).rounded()) : 0
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("#\(rank)").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Theme.card2).clipShape(Capsule())
+                    Text(prettyProjectName(key)).font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accent).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text("\(share)%").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
                 }
+                Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
+                Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
-                    ForEach(names, id: \.self) { name in
-                        page(name).containerRelativeFrame(.horizontal)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $current)
-            .frame(height: 56)
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 12).onEnded { v in
-                    if v.translation.width <= -24 { go(1) }
-                    else if v.translation.width >= 24 { go(-1) }
-                }
-            )
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
-    }
-
-    private func page(_ key: String) -> some View {
-        let use = projects.first { $0.key == key }?.value ?? ModelUse()
-        let rank = (names.firstIndex(of: key) ?? 0) + 1
-        let share = totalTokens > 0 ? Int((Double(use.tokens) / Double(totalTokens) * 100).rounded()) : 0
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text("#\(rank)").font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Theme.muted)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Theme.card2).clipShape(Capsule())
-                Text(prettyProjectName(key)).font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.accent).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                Text("\(share)%").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
-            }
-            Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
-            Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

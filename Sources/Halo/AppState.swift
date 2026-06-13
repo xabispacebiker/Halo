@@ -33,6 +33,7 @@ struct Currency: Equatable {
 @MainActor
 final class AppState: ObservableObject {
     @Published var code = CodeStats()
+    @Published var statsLoaded = false   // true once the first local JSONL scan finishes
     @Published var selectedTab: Tab = .usage
     @Published var currency: Currency
     @Published var trendsRange30 = false
@@ -94,6 +95,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.code = result
+                self.statsLoaded = true
                 self.evaluateRules()
             }
         }

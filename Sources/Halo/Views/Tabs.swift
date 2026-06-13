@@ -10,7 +10,9 @@ struct UsageView: View {
             VStack(spacing: 10) {
                 if let fh = u.fiveHour { UsageCard(title: "Session · 5-Hour", bucket: fh) }
                 if let sd = u.sevenDay { UsageCard(title: "Weekly · 7-Day", bucket: sd) }
-                if !u.weeklyByModel.isEmpty { WeeklyByModelCard(buckets: u.weeklyByModel) }
+                if !state.code.weekByModel.isEmpty {
+                    WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel, currency: state.currency)
+                }
                 if let ex = u.extra { ExtraUsageCard(extra: ex) }
             }
         } else if state.usage.checking {
@@ -56,25 +58,48 @@ struct UsageCard: View {
 }
 
 struct WeeklyByModelCard: View {
-    let buckets: [String: UsageBucket]
-    private var rows: [(String, Int)] {
-        buckets.compactMap { k, v in v.utilization.map { (k, $0) } }.sorted { $0.1 > $1.1 }
+    let accountPct: [String: UsageBucket]   // account weekly % per model (opus/sonnet…)
+    let local: [String: ModelUse]           // local tokens/cost per model this week
+    let currency: Currency
+
+    // All models you've used this week, busiest first.
+    private var names: [String] {
+        local.filter { $0.value.tokens > 0 }
+             .sorted { $0.value.tokens > $1.value.tokens }
+             .map(\.key)
     }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
-            ForEach(rows, id: \.0) { row in
-                HStack {
-                    Text(row.0.capitalized).font(.system(size: 12)).foregroundStyle(Theme.text)
-                    Spacer()
-                    Text("\(row.1)%").font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.ringColor(Double(row.1)))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(names, id: \.self) { name in chip(name) }
                 }
+                .padding(.bottom, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
+    }
+
+    private func chip(_ name: String) -> some View {
+        let use = local[name] ?? ModelUse()
+        let pct = accountPct[name]?.utilization
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(name.capitalized).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
+            Text(Format.tokens(use.tokens)).font(.serifNumber(16)).foregroundStyle(Theme.text)
+            Text(currency.format(use.cost)).font(.system(size: 10)).foregroundStyle(Theme.muted)
+            if let pct {
+                Text("\(pct)% limit").font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(Theme.ringColor(Double(pct)))
+            }
+        }
+        .frame(width: 82, alignment: .leading)
+        .padding(9)
+        .background(Theme.card2)
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
 

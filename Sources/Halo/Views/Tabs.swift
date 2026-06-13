@@ -247,34 +247,63 @@ struct BarChart: View {
 
 struct SpotlightView: View {
     @EnvironmentObject var state: AppState
-    @State private var mode = 0
+    @State private var featured = 0
 
-    private var metric: (label: String, value: String) {
+    private struct Metric { let label: String; let value: String; let icon: String }
+
+    private var metrics: [Metric] {
         let t = state.code.today
         let fh = state.usage.usage?.fiveHour?.utilization
         let sd = state.usage.usage?.sevenDay?.utilization
-        switch mode % 4 {
-        case 0: return ("Tokens Today", Format.tokens(t.tokens))
-        case 1: return ("Est. API Cost Today", state.currency.format(t.cost))
-        case 2: return ("Session Usage", fh.map { "\($0)%" } ?? "—")
-        default: return ("Weekly Usage", sd.map { "\($0)%" } ?? "—")
-        }
+        return [
+            Metric(label: "Tokens today",  value: Format.tokens(t.tokens),        icon: "bolt.fill"),
+            Metric(label: "Cost today",    value: state.currency.format(t.cost),  icon: "creditcard"),
+            Metric(label: "Session 5h",    value: fh.map { "\($0)%" } ?? "—",     icon: "clock"),
+            Metric(label: "Weekly",        value: sd.map { "\($0)%" } ?? "—",     icon: "calendar"),
+        ]
     }
+    private var hero: Metric { metrics[featured % metrics.count] }
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text(metric.label.uppercased())
-                .font(.system(size: 11, weight: .bold)).tracking(1.0)
-                .foregroundStyle(Theme.muted)
-            Text(metric.value)
-                .font(.serifNumber(54, weight: .bold))
-                .foregroundStyle(Theme.accent)
-                .contentTransition(.numericText())
-            Text("click to switch metric")
-                .font(.system(size: 10)).foregroundStyle(Theme.faint)
+        VStack(spacing: 16) {
+            // Featured metric, large. Tap cycles to the next one.
+            VStack(spacing: 5) {
+                Text(hero.label.uppercased())
+                    .font(.system(size: 11, weight: .bold)).tracking(1.0).foregroundStyle(Theme.muted)
+                Text(hero.value)
+                    .font(.serifNumber(46, weight: .bold)).foregroundStyle(Theme.accent)
+                    .contentTransition(.numericText())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeInOut(duration: 0.18)) { featured += 1 } }
+
+            // All metrics; tap one to feature it. The featured one is highlighted.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(metrics.indices, id: \.self) { i in
+                    let m = metrics[i]
+                    let active = i == featured % metrics.count
+                    Button { withAnimation(.easeInOut(duration: 0.18)) { featured = i } } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: m.icon).font(.system(size: 12)).foregroundStyle(Theme.accent).frame(width: 16)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(m.label).font(.system(size: 10)).foregroundStyle(Theme.muted)
+                                Text(m.value).font(.system(size: 14, weight: .semibold, design: .serif)).foregroundStyle(Theme.text)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(active ? Theme.accentSoft : Theme.card2)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(active ? Theme.accent.opacity(0.5) : .clear, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeInOut(duration: 0.18)) { mode += 1 } }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

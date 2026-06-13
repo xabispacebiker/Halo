@@ -39,6 +39,7 @@ struct CodeStats: Equatable {
     var todayByModel: [String: ModelUse] = [:]
     var weekByModel: [String: ModelUse] = [:]
     var weekByProject: [String: ModelUse] = [:]   // tokens/cost per project this week
+    var monthByProject: [String: ModelUse] = [:]  // …and over the last 30 days (Trends 30d)
     var lastUpdated = Date()
     var hasData = false
 }
@@ -250,6 +251,7 @@ final class StatsEngine: @unchecked Sendable {
         var todayByModel: [String: ModelUse] = [:]
         var weekByModel: [String: ModelUse] = [:]
         var weekByProject: [String: ModelUse] = [:]
+        var monthByProject: [String: ModelUse] = [:]
         var seen = Set<String>()
 
         for ev in events {
@@ -275,6 +277,8 @@ final class StatsEngine: @unchecked Sendable {
                 var d = byDay[ev.dayKey] ?? (0, 0)
                 d.tokens += ev.tokens; d.cost += ev.cost
                 byDay[ev.dayKey] = d
+                monthByProject[ev.project, default: ModelUse()].tokens += ev.tokens
+                monthByProject[ev.project, default: ModelUse()].cost += ev.cost
             }
             if ev.ts >= todayStart {
                 today.tokens += ev.tokens
@@ -326,6 +330,7 @@ final class StatsEngine: @unchecked Sendable {
                          fiveHourByModel: round4(fiveHourByModel),
                          todayByModel: round4(todayByModel), weekByModel: round4(weekByModel),
                          weekByProject: round4(weekByProject),
+                         monthByProject: round4(monthByProject),
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

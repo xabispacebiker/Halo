@@ -8,12 +8,17 @@ func prettyProjectName(_ raw: String) -> String {
     return parts.isEmpty ? raw : parts.suffix(3).joined(separator: "-")
 }
 
-// Top projects by tokens this week (shared by Trends chart + Spotlight list).
-@MainActor func topProjectsThisWeek(_ state: AppState, limit: Int = 5) -> [(key: String, value: ModelUse)] {
-    Array(state.code.weekByProject
+// Top projects by tokens from a per-project map (busiest first, capped).
+func topProjects(_ byProject: [String: ModelUse], limit: Int = 5) -> [(key: String, value: ModelUse)] {
+    Array(byProject
         .filter { $0.value.tokens > 0 }
         .sorted { $0.value.tokens > $1.value.tokens }
         .prefix(limit))
+}
+
+// Top projects this week (Spotlight list — always the week, no range selector).
+@MainActor func topProjectsThisWeek(_ state: AppState, limit: Int = 5) -> [(key: String, value: ModelUse)] {
+    topProjects(state.code.weekByProject, limit: limit)
 }
 
 // ── Usage ──────────────────────────────────────────────────────────────────────
@@ -322,12 +327,13 @@ struct TrendsView: View {
     // (Pareto) line climbing #1 → onward: how much of the week the top projects
     // add up to. The header shows the top-N total share.
     private var projectChart: some View {
-        let items = topProjectsThisWeek(state)
+        let byProject = state.trendsRange30 ? state.code.monthByProject : state.code.weekByProject
+        let items = topProjects(byProject)
         let maxTok = max(items.map { $0.value.tokens }.max() ?? 1, 1)
-        let weekTotal = max(state.code.week.tokens, 1)
+        let periodTotal = max(byProject.values.reduce(0) { $0 + $1.tokens }, 1)
         let pareto: [Double] = {
             var acc = 0, out: [Double] = []
-            for it in items { acc += it.value.tokens; out.append(Double(acc) / Double(weekTotal)) }
+            for it in items { acc += it.value.tokens; out.append(Double(acc) / Double(periodTotal)) }
             return out
         }()
         return VStack(alignment: .leading, spacing: 6) {

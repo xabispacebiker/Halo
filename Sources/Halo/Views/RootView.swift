@@ -124,7 +124,9 @@ struct RootView: View {
         Group {
             switch state.selectedTab {
             case .usage:
-                ScrollView { UsageView().padding(14) }
+                // No vertical ScrollView here: it would steal the horizontal
+                // swipe from the per-model carousel. Content is sized to fit.
+                UsageView().padding(14)
             case .code:
                 ScrollView { CodeView().padding(14) }
             case .trends:

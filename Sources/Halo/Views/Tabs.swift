@@ -84,20 +84,14 @@ struct WeeklyByModelCard: View {
                     .foregroundStyle(Theme.muted)
                 Spacer()
                 if names.count > 1 {
-                    Button { go(-1) } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
-                    }.buttonStyle(.plain).foregroundStyle(Theme.muted)
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         ForEach(names, id: \.self) { name in
                             Circle().fill(name == activeModel ? Theme.accent : Theme.border)
-                                .frame(width: 5, height: 5)
+                                .frame(width: 6, height: 6)
                                 .contentShape(Rectangle())
                                 .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { current = name } }
                         }
                     }
-                    Button { go(1) } label: {
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-                    }.buttonStyle(.plain).foregroundStyle(Theme.muted)
                 }
             }
             // One model per page, full width, paged horizontal swipe.
@@ -112,6 +106,14 @@ struct WeeklyByModelCard: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $current)
             .frame(height: 56)
+            // Drag the card sideways to change model (trackpad scroll inside a
+            // menu-bar popover is unreliable; a click-drag is dependable).
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 12).onEnded { v in
+                    if v.translation.width <= -24 { go(1) }
+                    else if v.translation.width >= 24 { go(-1) }
+                }
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)

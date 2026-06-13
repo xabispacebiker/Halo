@@ -61,6 +61,7 @@ struct WeeklyByModelCard: View {
     let accountPct: [String: UsageBucket]   // account weekly % per model (opus/sonnet…)
     let local: [String: ModelUse]           // local tokens/cost per model this week
     let currency: Currency
+    @State private var current: String?     // model currently paged into view
 
     // All models you've used this week, busiest first.
     private var names: [String] {
@@ -68,45 +69,55 @@ struct WeeklyByModelCard: View {
              .sorted { $0.value.tokens > $1.value.tokens }
              .map(\.key)
     }
+    private var activeModel: String? { current ?? names.first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                .foregroundStyle(Theme.muted)
-            // Chips fill the width (up to 3 visible) and scroll horizontally
-            // when there are more models than fit.
-            GeometryReader { geo in
-                let gap: CGFloat = 8
-                let n = max(1, min(CGFloat(names.count), 3))
-                let chipW = (geo.size.width - gap * (n - 1)) / n
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: gap) {
-                        ForEach(names, id: \.self) { name in chip(name).frame(width: chipW) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                if names.count > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(names, id: \.self) { name in
+                            Circle().fill(name == activeModel ? Theme.accent : Theme.border)
+                                .frame(width: 5, height: 5)
+                        }
                     }
                 }
             }
-            .frame(height: 72)
+            // One model per page, full width, paged horizontal swipe.
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(names, id: \.self) { name in
+                        page(name).containerRelativeFrame(.horizontal)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $current)
+            .frame(height: 58)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
     }
 
-    private func chip(_ name: String) -> some View {
+    private func page(_ name: String) -> some View {
         let use = local[name] ?? ModelUse()
         let pct = accountPct[name]?.utilization
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(name.capitalized).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
-            Text(Format.tokens(use.tokens)).font(.serifNumber(16)).foregroundStyle(Theme.text)
-            Text(currency.format(use.cost)).font(.system(size: 10)).foregroundStyle(Theme.muted)
-            if let pct {
-                Text("\(pct)% limit").font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(Theme.ringColor(Double(pct)))
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                if let pct {
+                    Text("\(pct)% limit").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.ringColor(Double(pct)))
+                }
             }
+            Text(Format.tokens(use.tokens)).font(.serifNumber(24)).foregroundStyle(Theme.text)
+            Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(9)
-        .background(Theme.card2)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

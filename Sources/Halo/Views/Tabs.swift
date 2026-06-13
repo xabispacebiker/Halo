@@ -97,7 +97,7 @@ struct WeeklyByModelCard: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $current)
-            .frame(height: 48)
+            .frame(height: 56)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
@@ -114,7 +114,7 @@ struct WeeklyByModelCard: View {
                         .foregroundStyle(Theme.ringColor(Double(pct)))
                 }
             }
-            Text(Format.tokens(use.tokens)).font(.serifNumber(20)).foregroundStyle(Theme.text)
+            Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
             Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -15,7 +15,7 @@ final class StatusItemController {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 340, height: 480)
+        popover.contentSize = NSSize(width: 340, height: 524)
         popover.contentViewController = NSHostingController(
             rootView: RootView().environmentObject(AppState.shared))
 

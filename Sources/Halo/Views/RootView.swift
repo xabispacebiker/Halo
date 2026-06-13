@@ -26,7 +26,7 @@ struct RootView: View {
             Divider().overlay(Theme.hairline)
             footer
         }
-        .frame(width: 340, height: 480)
+        .frame(width: 340, height: 524)
         .background(Theme.bg)
         .environment(\.colorScheme, .light) // honour dynamic colours; comment out to follow system
         .preferredColorScheme(nil)

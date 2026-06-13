@@ -73,10 +73,19 @@ struct WeeklyByModelCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
-            // No scroll: chips share the width equally so they all fit.
-            HStack(spacing: 8) {
-                ForEach(names, id: \.self) { name in chip(name) }
+            // Chips fill the width (up to 3 visible) and scroll horizontally
+            // when there are more models than fit.
+            GeometryReader { geo in
+                let gap: CGFloat = 8
+                let n = max(1, min(CGFloat(names.count), 3))
+                let chipW = (geo.size.width - gap * (n - 1)) / n
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: gap) {
+                        ForEach(names, id: \.self) { name in chip(name).frame(width: chipW) }
+                    }
+                }
             }
+            .frame(height: 72)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
@@ -94,7 +103,7 @@ struct WeeklyByModelCard: View {
                     .foregroundStyle(Theme.ringColor(Double(pct)))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(9)
         .background(Theme.card2)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))

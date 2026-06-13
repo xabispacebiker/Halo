@@ -296,8 +296,14 @@ final class StatsEngine: @unchecked Sendable {
         }
 
         // Streak: consecutive local days with activity, counting back from today.
+        // Today is still in progress, so a day with no activity YET shouldn't
+        // break the streak — skip to yesterday and count from there. The streak
+        // only breaks after a full idle day, not the moment midnight ticks over.
         var streak = 0
         var cursor = todayStart
+        if !activeDays.contains(dayKey(cursor)) {
+            cursor = cal.date(byAdding: .day, value: -1, to: cursor)!
+        }
         while activeDays.contains(dayKey(cursor)) {
             streak += 1
             cursor = cal.date(byAdding: .day, value: -1, to: cursor)!

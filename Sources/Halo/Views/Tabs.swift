@@ -153,6 +153,84 @@ struct WeeklyByModelCard: View {
     }
 }
 
+// Swipeable "top projects this week" card — one project per page, same paging
+// pattern as WeeklyByModelCard. Used in Spotlight.
+struct WeeklyByProjectCard: View {
+    let projects: [(key: String, value: ModelUse)]   // sorted desc, top N
+    let totalTokens: Int                              // whole week, for share %
+    let currency: Currency
+    @State private var current: String?
+
+    private var names: [String] { projects.map(\.key) }
+    private var activeName: String? { current ?? names.first }
+
+    private func go(_ delta: Int) {
+        guard let cur = activeName, let i = names.firstIndex(of: cur) else { current = names.first; return }
+        let j = max(0, min(names.count - 1, i + delta))
+        withAnimation(.easeInOut(duration: 0.2)) { current = names[j] }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("TOP PROJECTS · THIS WEEK").font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                if names.count > 1 {
+                    HStack(spacing: 5) {
+                        ForEach(names, id: \.self) { name in
+                            Circle().fill(name == activeName ? Theme.accent : Theme.border)
+                                .frame(width: 6, height: 6)
+                                .contentShape(Rectangle())
+                                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { current = name } }
+                        }
+                    }
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(names, id: \.self) { name in
+                        page(name).containerRelativeFrame(.horizontal)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $current)
+            .frame(height: 56)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 12).onEnded { v in
+                    if v.translation.width <= -24 { go(1) }
+                    else if v.translation.width >= 24 { go(-1) }
+                }
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .claudeCard(padding: 11)
+    }
+
+    private func page(_ key: String) -> some View {
+        let use = projects.first { $0.key == key }?.value ?? ModelUse()
+        let rank = (names.firstIndex(of: key) ?? 0) + 1
+        let share = totalTokens > 0 ? Int((Double(use.tokens) / Double(totalTokens) * 100).rounded()) : 0
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("#\(rank)").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Theme.card2).clipShape(Capsule())
+                Text(prettyProjectName(key)).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.accent).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                Text("\(share)%").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
+            }
+            Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
+            Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct ExtraUsageCard: View {
     let extra: ExtraUsage
     var body: some View {
@@ -352,28 +430,12 @@ struct SpotlightView: View {
                 }
             }
 
-            // Top projects this week — as data (the chart of the same lives in Trends).
-            VStack(alignment: .leading, spacing: 6) {
-                SectionLabel(text: "Top projects · this week")
-                let items = topProjectsThisWeek(state)
-                if items.isEmpty {
-                    Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ForEach(items, id: \.key) { item in
-                        HStack(spacing: 8) {
-                            Circle().fill(Theme.accent).frame(width: 5, height: 5)
-                            Text(prettyProjectName(item.key)).font(.system(size: 12)).foregroundStyle(Theme.text)
-                                .lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 8)
-                            Text(state.currency.format(item.value.cost)).font(.system(size: 10)).foregroundStyle(Theme.muted)
-                            Text(Format.tokens(item.value.tokens)).font(.system(size: 12, weight: .semibold, design: .serif))
-                                .foregroundStyle(Theme.accent).frame(width: 54, alignment: .trailing)
-                        }
-                    }
-                }
+            // Top projects — same data as the Trends chart, shown as a swipeable
+            // card matching the "weekly by model" style in Usage.
+            let tops = topProjectsThisWeek(state)
+            if !tops.isEmpty {
+                WeeklyByProjectCard(projects: tops, totalTokens: state.code.week.tokens, currency: state.currency)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

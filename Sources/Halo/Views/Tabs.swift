@@ -175,35 +175,51 @@ struct WeeklyByModelCard: View {
 
 // Swipeable "top projects this week" card — one project per page, same paging
 // pattern as WeeklyByModelCard. Used in Spotlight.
-struct WeeklyByProjectCard: View {
+// Top projects at a glance: ranked rows, each backed by a proportional bar
+// (width ∝ that project's share of the week). All visible at once — no swipe.
+struct TopProjectsList: View {
     let projects: [(key: String, value: ModelUse)]   // sorted desc, top N
     let totalTokens: Int                              // whole week, for share %
     let currency: Currency
 
-    private var names: [String] { projects.map(\.key) }
-
     var body: some View {
-        SwipeCarousel(title: "TOP PROJECTS · THIS WEEK", names: names) { key in
-            let use = projects.first { $0.key == key }?.value ?? ModelUse()
-            let rank = (names.firstIndex(of: key) ?? 0) + 1
-            let share = totalTokens > 0 ? Int((Double(use.tokens) / Double(totalTokens) * 100).rounded()) : 0
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("#\(rank)").font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.muted)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Theme.card2).clipShape(Capsule())
-                    Text(prettyProjectName(key)).font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    Text("\(share)%").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
+        let maxTok = max(projects.first?.value.tokens ?? 1, 1)
+        VStack(alignment: .leading, spacing: 5) {
+            Text("TOP PROJECTS · THIS WEEK").font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                .foregroundStyle(Theme.muted)
+            VStack(spacing: 3) {
+                ForEach(Array(projects.enumerated()), id: \.element.key) { pair in
+                    row(rank: pair.offset + 1, key: pair.element.key, use: pair.element.value, maxTok: maxTok)
                 }
-                Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
-                Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .claudeCard(padding: 11)
+    }
+
+    private func row(rank: Int, key: String, use: ModelUse, maxTok: Int) -> some View {
+        let share = totalTokens > 0 ? Int((Double(use.tokens) / Double(totalTokens) * 100).rounded()) : 0
+        let frac = max(0.05, CGFloat(use.tokens) / CGFloat(maxTok))
+        return ZStack(alignment: .leading) {
+            GeometryReader { geo in
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Theme.accentSoft)
+                    .frame(width: geo.size.width * frac)
+            }
+            HStack(spacing: 8) {
+                Text("#\(rank)").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.muted)
+                    .frame(width: 22, alignment: .leading)
+                Text(prettyProjectName(key)).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                Text("\(share)%").font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.muted)
+                    .frame(width: 32, alignment: .trailing)
+                Text(Format.tokens(use.tokens)).font(.system(size: 12.5, weight: .semibold, design: .serif))
+                    .foregroundStyle(Theme.accent).frame(width: 52, alignment: .trailing)
+            }
+            .padding(.horizontal, 9)
+        }
+        .frame(height: 24)
     }
 }
 
@@ -367,7 +383,7 @@ struct SpotlightView: View {
     private var hero: Metric { metrics[featured % metrics.count] }
 
     var body: some View {
-        VStack(spacing: 13) {
+        VStack(spacing: 11) {
             // Featured metric, large. Tap cycles to the next one.
             VStack(spacing: 5) {
                 Text(hero.label.uppercased())
@@ -406,11 +422,10 @@ struct SpotlightView: View {
                 }
             }
 
-            // Top projects — same data as the Trends chart, shown as a swipeable
-            // card matching the "weekly by model" style in Usage.
+            // Top projects at a glance — ranked rows with a proportional bar.
             let tops = topProjectsThisWeek(state)
             if !tops.isEmpty {
-                WeeklyByProjectCard(projects: tops, totalTokens: state.code.week.tokens, currency: state.currency)
+                TopProjectsList(projects: tops, totalTokens: state.code.week.tokens, currency: state.currency)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

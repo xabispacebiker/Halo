@@ -279,7 +279,8 @@ struct TrendsView: View {
 
     var body: some View {
         let total = data.reduce(0) { $0 + $1.cost }
-        VStack(alignment: .leading, spacing: 12) {
+        let avgDay = data.isEmpty ? 0 : total / Double(data.count)
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionLabel(text: state.trendsRange30 ? "30-Day Est. API Cost" : "Weekly Est. API Cost")
                 Spacer()
@@ -288,62 +289,63 @@ struct TrendsView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
             }
-            HStack {
+            HStack(spacing: 6) {
                 Text("Total").font(.system(size: 11)).foregroundStyle(Theme.muted)
                 Spacer()
                 Text(state.currency.format(total)).font(.serifNumber(15)).foregroundStyle(Theme.accent)
+                if avgDay > 0 {
+                    Text("· \(state.currency.format(avgDay))/d").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                }
             }
+            // Both charts stretch to fill the popover's height, split evenly.
             BarChart(data: data, todayKey: todayKey, currency: state.currency)
-                .frame(height: 118)
+                .frame(maxHeight: .infinity)
             projectChart
+                .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    // Vertical bars per project (matches the cost chart above), with a dashed
-    // line at the average tokens-per-project so you can see who runs hot.
+    // Vertical bars per project (matches the cost chart), with a cumulative-share
+    // (Pareto) line climbing #1 → onward: how much of the week the top projects
+    // add up to. The header shows the top-N total share.
     private var projectChart: some View {
         let items = topProjectsThisWeek(state)
         let maxTok = max(items.map { $0.value.tokens }.max() ?? 1, 1)
-        let avg = items.isEmpty ? 0 : Double(items.reduce(0) { $0 + $1.value.tokens }) / Double(items.count)
+        let weekTotal = max(state.code.week.tokens, 1)
+        let pareto: [Double] = {
+            var acc = 0, out: [Double] = []
+            for it in items { acc += it.value.tokens; out.append(Double(acc) / Double(weekTotal)) }
+            return out
+        }()
         return VStack(alignment: .leading, spacing: 6) {
-            SectionLabel(text: "By project · this week").padding(.top, 4)
+            HStack(spacing: 6) {
+                SectionLabel(text: "By project · this week")
+                Spacer()
+                if let last = pareto.last, last > 0 {
+                    Text("top \(items.count) = \(Int((last * 100).rounded()))%")
+                        .font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.muted)
+                }
+            }.padding(.top, 4)
             if items.isEmpty {
                 Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 GeometryReader { geo in
-                    let h = geo.size.height
-                    let avgY = h * (1 - CGFloat(min(avg / Double(maxTok), 1)))
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .bottom, spacing: 6) {
                             ForEach(Array(items.enumerated()), id: \.element.key) { pair in
                                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                                     .fill(pair.offset == 0 ? Theme.accent : Theme.accentSoft)
-                                    .frame(height: max(3, h * CGFloat(pair.element.value.tokens) / CGFloat(maxTok)))
+                                    .frame(height: max(3, geo.size.height * CGFloat(pair.element.value.tokens) / CGFloat(maxTok)))
                                     .frame(maxWidth: .infinity)
                                     .help("\(prettyProjectName(pair.element.key)) · \(Format.tokens(pair.element.value.tokens))")
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-
-                        if avg > 0 {
-                            Path { p in
-                                p.move(to: CGPoint(x: 0, y: avgY))
-                                p.addLine(to: CGPoint(x: geo.size.width, y: avgY))
-                            }
-                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                            .foregroundStyle(Theme.accent.opacity(0.6))
-
-                            Text("avg \(Format.tokens(Int(avg)))")
-                                .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.accent)
-                                .padding(.horizontal, 4).padding(.vertical, 1)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.card))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .offset(y: max(0, avgY - 13))
-                        }
+                        BarLineOverlay(values: pareto, spacing: 6)
                     }
                 }
-                .frame(height: 72)
                 HStack(spacing: 6) {
                     ForEach(Array(items.enumerated()), id: \.element.key) { pair in
                         Text(prettyProjectName(pair.element.key))
@@ -351,6 +353,38 @@ struct TrendsView: View {
                             .lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity)
                     }
+                }
+            }
+        }
+    }
+}
+
+// A polyline over a row of equal-width bars: one normalized value (0…1 of the
+// chart height) per bar, joined at the bar centres, a dot per point. Used for
+// the cost moving-average trend and the project cumulative-share (Pareto) curve.
+struct BarLineOverlay: View {
+    let values: [Double]
+    let spacing: CGFloat
+    var color: Color = Theme.text
+
+    var body: some View {
+        GeometryReader { geo in
+            let n = values.count
+            let w = geo.size.width, h = geo.size.height
+            let barW = n > 0 ? (w - spacing * CGFloat(n - 1)) / CGFloat(n) : w
+            let pts = values.indices.map { i in
+                CGPoint(x: CGFloat(i) * (barW + spacing) + barW / 2,
+                        y: h * (1 - CGFloat(min(max(values[i], 0), 1))))
+            }
+            ZStack {
+                Path { p in
+                    for (i, pt) in pts.enumerated() {
+                        if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                    }
+                }
+                .stroke(color.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                ForEach(pts.indices, id: \.self) { i in
+                    Circle().fill(color).frame(width: 3.5, height: 3.5).position(pts[i])
                 }
             }
         }
@@ -365,40 +399,31 @@ struct BarChart: View {
     var body: some View {
         let costs = data.map(\.cost)
         let maxCost = max(costs.max() ?? 0, 0.0001)
-        let avg = data.isEmpty ? 0 : costs.reduce(0, +) / Double(data.count)
         let showLabels = data.count <= 7
+        // Centered 3-point moving average → a smooth trend line over the bars.
+        let trend: [Double] = costs.indices.map { i in
+            let lo = max(0, i - 1), hi = min(costs.count - 1, i + 1)
+            let win = Array(costs[lo...hi])
+            return win.reduce(0, +) / Double(win.count)
+        }
         VStack(spacing: 5) {
             GeometryReader { geo in
-                let h = geo.size.height
-                let avgY = h * (1 - CGFloat(min(avg / maxCost, 1)))
                 ZStack(alignment: .topLeading) {
                     HStack(alignment: .bottom, spacing: data.count > 10 ? 2 : 5) {
                         ForEach(data) { p in
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .fill(p.date == todayKey ? Theme.accent : Theme.accentSoft)
-                                .frame(height: p.cost > 0 ? max(3, h * CGFloat(p.cost / maxCost)) : 2)
+                                .frame(height: p.cost > 0 ? max(3, geo.size.height * CGFloat(p.cost / maxCost)) : 2)
                                 .frame(maxWidth: .infinity)
                                 .help(currency.format(p.cost, decimals: 2))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
-                    // Daily-average line over the bars — shows the burn rate and
-                    // which days ran hot. Dashed so it reads as a reference, not a bar.
-                    if avg > 0 {
-                        Path { p in
-                            p.move(to: CGPoint(x: 0, y: avgY))
-                            p.addLine(to: CGPoint(x: geo.size.width, y: avgY))
-                        }
-                        .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                        .foregroundStyle(Theme.accent.opacity(0.6))
-
-                        Text("avg \(currency.format(avg))/d")
-                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.card))
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .offset(y: max(0, avgY - 13))
+                    // Moving-average trend line: varies across the period, so you
+                    // see direction (ramping up / cooling off), not just a level.
+                    if costs.contains(where: { $0 > 0 }) {
+                        BarLineOverlay(values: trend.map { $0 / maxCost }, spacing: data.count > 10 ? 2 : 5)
                     }
                 }
             }

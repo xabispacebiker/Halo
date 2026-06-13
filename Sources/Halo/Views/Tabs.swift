@@ -73,11 +73,9 @@ struct WeeklyByModelCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("WEEKLY BY MODEL").font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(names, id: \.self) { name in chip(name) }
-                }
-                .padding(.bottom, 2)
+            // No scroll: chips share the width equally so they all fit.
+            HStack(spacing: 8) {
+                ForEach(names, id: \.self) { name in chip(name) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -96,7 +94,7 @@ struct WeeklyByModelCard: View {
                     .foregroundStyle(Theme.ringColor(Double(pct)))
             }
         }
-        .frame(width: 82, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(9)
         .background(Theme.card2)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))

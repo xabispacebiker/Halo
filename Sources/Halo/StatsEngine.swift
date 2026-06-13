@@ -38,6 +38,7 @@ struct CodeStats: Equatable {
     var fiveHourByModel: [String: ModelUse] = [:] // rolling last 5h ≈ "session"
     var todayByModel: [String: ModelUse] = [:]
     var weekByModel: [String: ModelUse] = [:]
+    var weekByProject: [String: ModelUse] = [:]   // tokens/cost per project this week
     var lastUpdated = Date()
     var hasData = false
 }
@@ -101,6 +102,7 @@ final class StatsEngine: @unchecked Sendable {
         let lines: Int
         let files: [String]
         let dedupKey: String?
+        let project: String   // the ~/.claude/projects/<folder> this came from
     }
 
     private struct FileEntry {
@@ -156,13 +158,14 @@ final class StatsEngine: @unchecked Sendable {
 
     private func parseFile(_ url: URL) -> [Event] {
         guard let data = try? Data(contentsOf: url) else { return [] }
+        let project = url.deletingLastPathComponent().lastPathComponent
         var events: [Event] = []
         // Split on newlines without making one huge String first.
         var start = data.startIndex
         let nl: UInt8 = 0x0a
         while start < data.endIndex {
             let end = data[start...].firstIndex(of: nl) ?? data.endIndex
-            if end > start, let ev = parseLine(data[start..<end]) { events.append(ev) }
+            if end > start, let ev = parseLine(data[start..<end], project: project) { events.append(ev) }
             start = end < data.endIndex ? data.index(after: end) : data.endIndex
         }
         return events
@@ -183,7 +186,7 @@ final class StatsEngine: @unchecked Sendable {
         Self.isoFormatter.date(from: s) ?? Self.isoFormatterNoFrac.date(from: s)
     }
 
-    private func parseLine(_ slice: Data) -> Event? {
+    private func parseLine(_ slice: Data, project: String) -> Event? {
         guard let obj = try? JSONSerialization.jsonObject(with: slice) as? [String: Any],
               (obj["type"] as? String) == "assistant",
               let tsStr = obj["timestamp"] as? String,
@@ -222,7 +225,7 @@ final class StatsEngine: @unchecked Sendable {
 
         return Event(ts: ts, dayKey: dayKey(ts), model: model,
                      tokens: usage.total, cost: Pricing.cost(model: model, usage: usage),
-                     lines: lines, files: files, dedupKey: dedup)
+                     lines: lines, files: files, dedupKey: dedup, project: project)
     }
 
     // MARK: Aggregation
@@ -246,6 +249,7 @@ final class StatsEngine: @unchecked Sendable {
         var fiveHourByModel: [String: ModelUse] = [:]
         var todayByModel: [String: ModelUse] = [:]
         var weekByModel: [String: ModelUse] = [:]
+        var weekByProject: [String: ModelUse] = [:]
         var seen = Set<String>()
 
         for ev in events {
@@ -263,6 +267,8 @@ final class StatsEngine: @unchecked Sendable {
                 week.cost += ev.cost
                 weekByModel[shortModel, default: ModelUse()].tokens += ev.tokens
                 weekByModel[shortModel, default: ModelUse()].cost += ev.cost
+                weekByProject[ev.project, default: ModelUse()].tokens += ev.tokens
+                weekByProject[ev.project, default: ModelUse()].cost += ev.cost
             }
             if now.timeIntervalSince(ev.ts) <= dayWindow {
                 activeDays.insert(ev.dayKey)
@@ -319,6 +325,7 @@ final class StatsEngine: @unchecked Sendable {
                          trends7: trendSlice(7), trends30: trendSlice(30),
                          fiveHourByModel: round4(fiveHourByModel),
                          todayByModel: round4(todayByModel), weekByModel: round4(weekByModel),
+                         weekByProject: round4(weekByProject),
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

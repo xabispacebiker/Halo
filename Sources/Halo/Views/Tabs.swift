@@ -208,9 +208,41 @@ struct TrendsView: View {
                 Text(state.currency.format(total)).font(.serifNumber(15)).foregroundStyle(Theme.accent)
             }
             BarChart(data: data, todayKey: todayKey, currency: state.currency)
-                .frame(maxHeight: .infinity)
+                .frame(height: 128)
+            topProjects
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // Folder names encode the cwd ("/" → "-"); show the tail as a readable name.
+    private func prettyProject(_ raw: String) -> String {
+        var parts = raw.split(separator: "-").map(String.init).filter { !$0.isEmpty }
+        if parts.first == "Users" { parts.removeFirst(); if !parts.isEmpty { parts.removeFirst() } }
+        return parts.isEmpty ? raw : parts.suffix(3).joined(separator: "-")
+    }
+
+    private var topProjects: some View {
+        let items = Array(state.code.weekByProject
+            .filter { $0.value.tokens > 0 }
+            .sorted { $0.value.tokens > $1.value.tokens }
+            .prefix(5))
+        return VStack(alignment: .leading, spacing: 5) {
+            SectionLabel(text: "Top projects · this week").padding(.top, 4)
+            if items.isEmpty {
+                Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
+            } else {
+                ForEach(items, id: \.key) { item in
+                    HStack(spacing: 8) {
+                        Text(prettyProject(item.key)).font(.system(size: 12)).foregroundStyle(Theme.text)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Text(state.currency.format(item.value.cost)).font(.system(size: 10)).foregroundStyle(Theme.muted)
+                        Text(Format.tokens(item.value.tokens)).font(.system(size: 12, weight: .semibold, design: .serif))
+                            .foregroundStyle(Theme.accent).frame(width: 56, alignment: .trailing)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -300,31 +300,56 @@ struct TrendsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    // Horizontal bars: share of this week's tokens per project.
+    // Vertical bars per project (matches the cost chart above), with a dashed
+    // line at the average tokens-per-project so you can see who runs hot.
     private var projectChart: some View {
         let items = topProjectsThisWeek(state)
-        let maxTok = max(items.first?.value.tokens ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 8) {
+        let maxTok = max(items.map { $0.value.tokens }.max() ?? 1, 1)
+        let avg = items.isEmpty ? 0 : Double(items.reduce(0) { $0 + $1.value.tokens }) / Double(items.count)
+        return VStack(alignment: .leading, spacing: 6) {
             SectionLabel(text: "By project · this week").padding(.top, 4)
             if items.isEmpty {
                 Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
             } else {
-                ForEach(items, id: \.key) { item in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(prettyProjectName(item.key)).font(.system(size: 10.5)).foregroundStyle(Theme.muted)
-                                .lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 6)
-                            Text(Format.tokens(item.value.tokens))
-                                .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.accent)
-                        }
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Theme.ringTrack).frame(height: 6)
-                                Capsule().fill(Theme.accent)
-                                    .frame(width: max(4, geo.size.width * CGFloat(item.value.tokens) / CGFloat(maxTok)), height: 6)
+                GeometryReader { geo in
+                    let h = geo.size.height
+                    let avgY = h * (1 - CGFloat(min(avg / Double(maxTok), 1)))
+                    ZStack(alignment: .topLeading) {
+                        HStack(alignment: .bottom, spacing: 6) {
+                            ForEach(Array(items.enumerated()), id: \.element.key) { pair in
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(pair.offset == 0 ? Theme.accent : Theme.accentSoft)
+                                    .frame(height: max(3, h * CGFloat(pair.element.value.tokens) / CGFloat(maxTok)))
+                                    .frame(maxWidth: .infinity)
+                                    .help("\(prettyProjectName(pair.element.key)) · \(Format.tokens(pair.element.value.tokens))")
                             }
-                        }.frame(height: 6)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+
+                        if avg > 0 {
+                            Path { p in
+                                p.move(to: CGPoint(x: 0, y: avgY))
+                                p.addLine(to: CGPoint(x: geo.size.width, y: avgY))
+                            }
+                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                            .foregroundStyle(Theme.accent.opacity(0.6))
+
+                            Text("avg \(Format.tokens(Int(avg)))")
+                                .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.accent)
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.card))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .offset(y: max(0, avgY - 13))
+                        }
+                    }
+                }
+                .frame(height: 72)
+                HStack(spacing: 6) {
+                    ForEach(Array(items.enumerated()), id: \.element.key) { pair in
+                        Text(prettyProjectName(pair.element.key))
+                            .font(.system(size: 8.5)).foregroundStyle(pair.offset == 0 ? Theme.accent : Theme.faint)
+                            .lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -338,23 +363,52 @@ struct BarChart: View {
     let currency: Currency
 
     var body: some View {
-        let maxCost = max(data.map(\.cost).max() ?? 0, 0.0001)
-        GeometryReader { geo in
-            let barAreaH = geo.size.height - 18
-            HStack(alignment: .bottom, spacing: data.count > 10 ? 2 : 5) {
-                ForEach(data) { p in
-                    VStack(spacing: 5) {
-                        Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(p.date == todayKey ? Theme.accent : Theme.accentSoft)
-                            .frame(height: p.cost > 0 ? max(3, barAreaH * (p.cost / maxCost)) : 2)
-                            .help(currency.format(p.cost, decimals: 2))
-                        if data.count <= 7 {
-                            Text(p.day).font(.system(size: 9))
-                                .foregroundStyle(p.date == todayKey ? Theme.accent : Theme.faint)
+        let costs = data.map(\.cost)
+        let maxCost = max(costs.max() ?? 0, 0.0001)
+        let avg = data.isEmpty ? 0 : costs.reduce(0, +) / Double(data.count)
+        let showLabels = data.count <= 7
+        VStack(spacing: 5) {
+            GeometryReader { geo in
+                let h = geo.size.height
+                let avgY = h * (1 - CGFloat(min(avg / maxCost, 1)))
+                ZStack(alignment: .topLeading) {
+                    HStack(alignment: .bottom, spacing: data.count > 10 ? 2 : 5) {
+                        ForEach(data) { p in
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(p.date == todayKey ? Theme.accent : Theme.accentSoft)
+                                .frame(height: p.cost > 0 ? max(3, h * CGFloat(p.cost / maxCost)) : 2)
+                                .frame(maxWidth: .infinity)
+                                .help(currency.format(p.cost, decimals: 2))
                         }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+
+                    // Daily-average line over the bars — shows the burn rate and
+                    // which days ran hot. Dashed so it reads as a reference, not a bar.
+                    if avg > 0 {
+                        Path { p in
+                            p.move(to: CGPoint(x: 0, y: avgY))
+                            p.addLine(to: CGPoint(x: geo.size.width, y: avgY))
+                        }
+                        .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                        .foregroundStyle(Theme.accent.opacity(0.6))
+
+                        Text("avg \(currency.format(avg))/d")
+                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.card))
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .offset(y: max(0, avgY - 13))
+                    }
+                }
+            }
+            if showLabels {
+                HStack(spacing: 5) {
+                    ForEach(data) { p in
+                        Text(p.day).font(.system(size: 9))
+                            .foregroundStyle(p.date == todayKey ? Theme.accent : Theme.faint)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
         }

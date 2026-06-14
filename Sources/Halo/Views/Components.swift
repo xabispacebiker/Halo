@@ -199,6 +199,14 @@ enum Format {
         return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
+    // Like num(), but a real "0" is data when the section is active — 0 lines
+    // edited with tokens spent is a fact, not missing data. "—" only when idle.
+    static func count(_ n: Int, active: Bool) -> String {
+        guard active else { return "—" }
+        let f = NumberFormatter(); f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+
     static func ago(_ date: Date?) -> String {
         guard let date else { return "—" }
         let s = Int(Date().timeIntervalSince(date))

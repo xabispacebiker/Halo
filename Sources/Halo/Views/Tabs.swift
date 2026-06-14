@@ -250,21 +250,22 @@ struct CodeView: View {
         let t = state.code.today
         let w = state.code.week
         let c = state.currency
+        let weekTop = state.code.weekByModel.max { $0.value.tokens < $1.value.tokens }?.key
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: "Today")
             GroupedRows {
                 StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(t.tokens), emphasised: true)
                 StatRow(icon: "creditcard", name: "Est. API cost", value: c.format(t.cost), emphasised: true,
                         help: "Estimate at Claude's API list prices — not your subscription bill.")
-                StatRow(icon: "pencil.line", name: "Lines written", value: Format.num(t.lines), emphasised: true)
-                StatRow(icon: "doc.text", name: "Files edited", value: Format.num(t.files), emphasised: true)
+                StatRow(icon: "pencil.line", name: "Lines written", value: Format.count(t.lines, active: t.tokens > 0), emphasised: true)
+                StatRow(icon: "doc.text", name: "Files edited", value: Format.count(t.files, active: t.tokens > 0), emphasised: true)
             }
             SectionLabel(text: "This Week").padding(.top, 2)
             GroupedRows {
                 StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(w.tokens), emphasised: true)
                 StatRow(icon: "creditcard", name: "Est. API cost", value: c.format(w.cost), emphasised: true,
                         help: "Estimate at Claude's API list prices — not your subscription bill.")
-                StatRow(icon: "cpu", name: "Top model", value: t.topModel, emphasised: true)
+                StatRow(icon: "cpu", name: "Top model", value: weekTop?.capitalized ?? "—", emphasised: true)
                 StatRow(icon: "flame.fill", name: "Streak", value: w.streak == 0 ? "—" : "\(w.streak) day\(w.streak == 1 ? "" : "s")", emphasised: true)
             }
         }

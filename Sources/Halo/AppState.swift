@@ -16,17 +16,26 @@ enum Tab: String, CaseIterable, Identifiable {
 }
 
 struct Currency: Equatable {
-    var code: String
-    var symbol: String
-    var rate: Double // units of `code` per 1 USD
+    var code: String       // ISO 4217, e.g. "EUR"
+    var rate: Double       // units of `code` per 1 USD (from FXRates)
 
-    static let eur = Currency(code: "EUR", symbol: "€", rate: 0.92)
-    static let usd = Currency(code: "USD", symbol: "$", rate: 1.0)
-    static let gbp = Currency(code: "GBP", symbol: "£", rate: 0.79)
+    // Localized symbol for the code (e.g. "€", "$", "kr", "₺").
+    var symbol: String {
+        let f = NumberFormatter(); f.numberStyle = .currency; f.currencyCode = code
+        return f.currencySymbol ?? code
+    }
 
+    // Costs are computed in USD (API list prices); convert + format with the
+    // user's locale (correct symbol, placement and separators per language).
     func format(_ usd: Double, decimals: Int = 2) -> String {
-        if usd == 0 { return "—" }   // no data yet → dash, not "€0.00"
-        return symbol + String(format: "%.\(decimals)f", usd * rate)
+        if usd == 0 { return "—" }   // no data yet → dash, not "0"
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.currencyCode = code
+        f.maximumFractionDigits = decimals
+        f.minimumFractionDigits = decimals
+        return f.string(from: NSNumber(value: usd * rate))
+            ?? symbol + String(format: "%.\(decimals)f", usd * rate)
     }
 }
 
@@ -48,16 +57,13 @@ final class AppState: ObservableObject {
     private let notifier = NotificationEngine()
     private var settingsWindow: NSWindow?
 
-    private static let currencyKey = "currencyCode"
-    private static let rateKey = "fxRate"
+    private static let currencyKey = "currencyOverride"   // absent = follow system
     private static let showPercentKey = "showBarPercent"
 
     init() {
-        let code = UserDefaults.standard.string(forKey: Self.currencyKey) ?? "EUR"
-        let base: Currency = code == "USD" ? .usd : code == "GBP" ? .gbp : .eur
-        var c = base
-        if let r = UserDefaults.standard.object(forKey: Self.rateKey) as? Double { c.rate = r }
-        self.currency = c
+        let override = UserDefaults.standard.string(forKey: Self.currencyKey)
+        let code = override ?? Locale.current.currency?.identifier ?? "USD"
+        self.currency = Currency(code: code, rate: FXRates.shared.rate(for: code))
         self.showBarPercent = UserDefaults.standard.object(forKey: Self.showPercentKey) as? Bool ?? true
     }
 
@@ -68,6 +74,8 @@ final class AppState: ObservableObject {
 
     func start() {
         requestNotifications()
+        FXRates.shared.onUpdate = { [weak self] in self?.applyCurrency() }
+        FXRates.shared.refreshIfStale()
         refreshStats()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshStats() }
@@ -76,10 +84,19 @@ final class AppState: ObservableObject {
         usage.start()
     }
 
-    func setCurrency(_ c: Currency) {
-        currency = c
-        UserDefaults.standard.set(c.code, forKey: Self.currencyKey)
-        UserDefaults.standard.set(c.rate, forKey: Self.rateKey)
+    // nil = follow the system currency; otherwise force an ISO code.
+    var currencyOverride: String? { UserDefaults.standard.string(forKey: Self.currencyKey) }
+
+    func setCurrencyOverride(_ code: String?) {
+        if let code { UserDefaults.standard.set(code, forKey: Self.currencyKey) }
+        else { UserDefaults.standard.removeObject(forKey: Self.currencyKey) }
+        applyCurrency()
+    }
+
+    // Recompute `currency` from the override (or system) + current FX rate.
+    func applyCurrency() {
+        let code = currencyOverride ?? Locale.current.currency?.identifier ?? "USD"
+        currency = Currency(code: code, rate: FXRates.shared.rate(for: code))
     }
 
     /// Tray title: "12% · 34%" from session/weekly, or "—".

@@ -68,10 +68,11 @@ struct RootView: View {
                 get: { state.showBarPercent },
                 set: { state.setShowBarPercent($0) }))
             Picker(L.t("Currency"), selection: Binding(
-                get: { state.currency.code },
-                set: { code in state.setCurrency(code == "USD" ? .usd : code == "GBP" ? .gbp : .eur) })) {
-                Text("Euro (€)").tag("EUR")
+                get: { state.currencyOverride ?? "system" },
+                set: { state.setCurrencyOverride($0 == "system" ? nil : $0) })) {
+                Text(L.t("System") + " (\(Locale.current.currency?.identifier ?? "USD"))").tag("system")
                 Text("US Dollar ($)").tag("USD")
+                Text("Euro (€)").tag("EUR")
                 Text("Pound (£)").tag("GBP")
             }
             Toggle(L.t("Launch at login"), isOn: Binding(

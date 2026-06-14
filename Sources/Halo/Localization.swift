@@ -1,0 +1,218 @@
+import Foundation
+
+// Lightweight in-code localization. English strings are the keys; the other
+// languages are looked up in `table`. Picks the system language once at launch
+// (Locale.preferredLanguages) and falls back to English for anything missing.
+//
+// Why a dictionary instead of .strings/.xcstrings: this is a SwiftPM executable
+// packaged by hand into a .app. SwiftUI's automatic Text(key) localization reads
+// Bundle.main, but our resources live in Bundle.module — the mismatch makes the
+// "official" path fragile. A code table works identically in `swift run` and in
+// the bundled app, and adding a language is just one more dictionary.
+enum L {
+    static let supported = ["en", "es", "fr", "de", "it", "pt"]
+
+    static let lang: String = {
+        for pref in Locale.preferredLanguages {
+            let code = String(pref.prefix(2)).lowercased()
+            if supported.contains(code) { return code }
+        }
+        return "en"
+    }()
+
+    static func t(_ key: String) -> String {
+        if lang == "en" { return key }
+        return table[lang]?[key] ?? key
+    }
+
+    static func t(_ key: String, _ args: CVarArg...) -> String {
+        String(format: t(key), arguments: args)
+    }
+
+    // Plural helper for the few count strings we have.
+    static func days(_ n: Int) -> String { n == 1 ? t("%d day", n) : t("%d days", n) }
+
+    private static let table: [String: [String: String]] = [
+        "es": [
+            "Claude metrics": "Métricas de Claude",
+            "Usage": "Uso", "Code": "Código", "Trends": "Tendencias",
+            "Open usage page": "Abrir página de uso",
+            "Switch account…": "Cambiar de cuenta…",
+            "Log out (disconnect Claude.ai)": "Cerrar sesión (desconectar Claude.ai)",
+            "Show % in menu bar": "Mostrar % en la barra de menús",
+            "Currency": "Moneda", "Launch at login": "Abrir al iniciar sesión",
+            "Notifications…": "Notificaciones…", "Quit Halo": "Salir de Halo",
+            "Updated %@": "Actualizado %@", "Local data only": "Solo datos locales",
+            "live": "en vivo", "offline": "sin conexión",
+            "just now": "ahora mismo", "soon": "pronto", "%ds ago": "hace %ds", "%dm ago": "hace %dm", "%dh ago": "hace %dh",
+            "Checking session…": "Comprobando sesión…", "Loading usage…": "Cargando uso…",
+            "You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.": "Has iniciado sesión. Si no se rellena,\nel endpoint de uso de Claude puede haber cambiado.",
+            "Not signed in to Claude.ai": "No has iniciado sesión en Claude.ai",
+            "Usage limits live in your account.\nSign in once to track them.": "Los límites de uso están en tu cuenta.\nInicia sesión una vez para seguirlos.",
+            "Sign in": "Iniciar sesión",
+            "Session · 5-Hour": "Sesión · 5 horas", "Weekly · 7-Day": "Semana · 7 días",
+            "Used": "Usado", "Remaining": "Restante", "Resets in": "Se reinicia en",
+            "WEEKLY BY MODEL": "POR MODELO (SEMANA)", "EXTRA USAGE": "USO EXTRA",
+            "%@ est. this week": "~%@ est. esta semana", "%d%% limit": "%d%% del límite",
+            "Today": "Hoy", "This Week": "Esta semana",
+            "Est. API cost": "Coste API est.", "Lines written": "Líneas escritas",
+            "Files edited": "Archivos editados", "Top model": "Modelo principal", "Streak": "Racha",
+            "%d day": "%d día", "%d days": "%d días",
+            "Weekly Est. API Cost": "Coste API est. semanal", "30-Day Est. API Cost": "Coste API est. 30 días",
+            "3-day trend": "tendencia 3 días", "By project": "Por proyecto", "cumulative %": "% acumulado",
+            "TOP PROJECTS · THIS WEEK": "PROYECTOS TOP · ESTA SEMANA",
+            "No project activity yet.": "Aún no hay actividad de proyectos.",
+            "Tokens today": "Tokens hoy", "Cost today": "Coste hoy", "Session 5h": "Sesión 5 h", "Weekly": "Semana",
+            "Estimate at Claude's API list prices — not your subscription bill.": "Estimación con los precios de lista de la API de Claude, no tu factura de suscripción.",
+            "Notification rules": "Reglas de notificación",
+            "Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model.": "Recibe avisos cuando una métrica cruce un umbral. Los límites de cuenta vienen de claude.ai; las reglas de tokens y coste leen los registros de Claude Code de este Mac y pueden apuntar a un modelo.",
+            "No rules yet.": "Aún no hay reglas.", "Add rule": "Añadir regla", "%d active": "%d activas",
+            "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
+        ],
+        "fr": [
+            "Claude metrics": "Métriques Claude",
+            "Usage": "Utilisation", "Code": "Code", "Trends": "Tendances",
+            "Open usage page": "Ouvrir la page d'utilisation",
+            "Switch account…": "Changer de compte…",
+            "Log out (disconnect Claude.ai)": "Se déconnecter (Claude.ai)",
+            "Show % in menu bar": "Afficher le % dans la barre de menus",
+            "Currency": "Devise", "Launch at login": "Lancer à l'ouverture de session",
+            "Notifications…": "Notifications…", "Quit Halo": "Quitter Halo",
+            "Updated %@": "Mis à jour %@", "Local data only": "Données locales uniquement",
+            "live": "en direct", "offline": "hors ligne",
+            "just now": "à l'instant", "soon": "bientôt", "%ds ago": "il y a %ds", "%dm ago": "il y a %dm", "%dh ago": "il y a %dh",
+            "Checking session…": "Vérification de la session…", "Loading usage…": "Chargement…",
+            "You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.": "Vous êtes connecté. Si rien ne s'affiche,\nl'endpoint d'utilisation de Claude a peut-être changé.",
+            "Not signed in to Claude.ai": "Non connecté à Claude.ai",
+            "Usage limits live in your account.\nSign in once to track them.": "Les limites sont dans votre compte.\nConnectez-vous une fois pour les suivre.",
+            "Sign in": "Se connecter",
+            "Session · 5-Hour": "Session · 5 heures", "Weekly · 7-Day": "Semaine · 7 jours",
+            "Used": "Utilisé", "Remaining": "Restant", "Resets in": "Réinit. dans",
+            "WEEKLY BY MODEL": "PAR MODÈLE (SEM.)", "EXTRA USAGE": "UTILISATION SUPPL.",
+            "%@ est. this week": "~%@ est. cette semaine", "%d%% limit": "%d%% de la limite",
+            "Today": "Aujourd'hui", "This Week": "Cette semaine",
+            "Est. API cost": "Coût API est.", "Lines written": "Lignes écrites",
+            "Files edited": "Fichiers édités", "Top model": "Modèle principal", "Streak": "Série",
+            "%d day": "%d jour", "%d days": "%d jours",
+            "Weekly Est. API Cost": "Coût API est. (semaine)", "30-Day Est. API Cost": "Coût API est. (30 j)",
+            "3-day trend": "tendance 3 j", "By project": "Par projet", "cumulative %": "% cumulé",
+            "TOP PROJECTS · THIS WEEK": "TOP PROJETS · CETTE SEMAINE",
+            "No project activity yet.": "Aucune activité de projet.",
+            "Tokens today": "Tokens aujourd'hui", "Cost today": "Coût aujourd'hui", "Session 5h": "Session 5 h", "Weekly": "Semaine",
+            "Estimate at Claude's API list prices — not your subscription bill.": "Estimation aux tarifs publics de l'API Claude, pas votre facture d'abonnement.",
+            "Notification rules": "Règles de notification",
+            "Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model.": "Soyez averti quand une métrique franchit un seuil. Les limites de compte viennent de claude.ai ; les règles de tokens et de coût lisent les journaux Claude Code de ce Mac et peuvent cibler un modèle.",
+            "No rules yet.": "Aucune règle.", "Add rule": "Ajouter une règle", "%d active": "%d actives",
+            "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
+        ],
+        "de": [
+            "Claude metrics": "Claude-Metriken",
+            "Usage": "Nutzung", "Code": "Code", "Trends": "Trends",
+            "Open usage page": "Nutzungsseite öffnen",
+            "Switch account…": "Konto wechseln…",
+            "Log out (disconnect Claude.ai)": "Abmelden (Claude.ai trennen)",
+            "Show % in menu bar": "% in der Menüleiste anzeigen",
+            "Currency": "Währung", "Launch at login": "Beim Anmelden starten",
+            "Notifications…": "Mitteilungen…", "Quit Halo": "Halo beenden",
+            "Updated %@": "Aktualisiert %@", "Local data only": "Nur lokale Daten",
+            "live": "live", "offline": "offline",
+            "just now": "gerade eben", "soon": "bald", "%ds ago": "vor %ds", "%dm ago": "vor %dm", "%dh ago": "vor %dh",
+            "Total": "Gesamt",
+            "Checking session…": "Sitzung wird geprüft…", "Loading usage…": "Nutzung wird geladen…",
+            "You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.": "Du bist angemeldet. Wenn nichts erscheint,\nhat sich Claudes Nutzungs-Endpoint evtl. geändert.",
+            "Not signed in to Claude.ai": "Nicht bei Claude.ai angemeldet",
+            "Usage limits live in your account.\nSign in once to track them.": "Die Limits liegen in deinem Konto.\nMelde dich einmal an, um sie zu verfolgen.",
+            "Sign in": "Anmelden",
+            "Session · 5-Hour": "Sitzung · 5 Stunden", "Weekly · 7-Day": "Woche · 7 Tage",
+            "Used": "Verwendet", "Remaining": "Verbleibend", "Resets in": "Zurücksetzen in",
+            "WEEKLY BY MODEL": "NACH MODELL (WOCHE)", "EXTRA USAGE": "ZUSÄTZLICHE NUTZUNG",
+            "%@ est. this week": "~%@ gesch. diese Woche", "%d%% limit": "%d%% des Limits",
+            "Today": "Heute", "This Week": "Diese Woche",
+            "Est. API cost": "Gesch. API-Kosten", "Lines written": "Geschriebene Zeilen",
+            "Files edited": "Bearbeitete Dateien", "Top model": "Top-Modell", "Streak": "Serie",
+            "%d day": "%d Tag", "%d days": "%d Tage",
+            "Weekly Est. API Cost": "Gesch. API-Kosten (Woche)", "30-Day Est. API Cost": "Gesch. API-Kosten (30 Tage)",
+            "3-day trend": "Trend 3 Tage", "By project": "Nach Projekt", "cumulative %": "kumulativ %",
+            "TOP PROJECTS · THIS WEEK": "TOP-PROJEKTE · DIESE WOCHE",
+            "No project activity yet.": "Noch keine Projektaktivität.",
+            "Tokens today": "Tokens heute", "Cost today": "Kosten heute", "Session 5h": "Sitzung 5 Std", "Weekly": "Woche",
+            "Estimate at Claude's API list prices — not your subscription bill.": "Schätzung zu Claudes API-Listenpreisen — nicht deine Abo-Rechnung.",
+            "Notification rules": "Benachrichtigungsregeln",
+            "Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model.": "Werde benachrichtigt, wenn eine Metrik einen Schwellenwert überschreitet. Kontolimits stammen von claude.ai; Token- und Kostenregeln lesen die Claude-Code-Logs dieses Macs und können ein Modell ansprechen.",
+            "No rules yet.": "Noch keine Regeln.", "Add rule": "Regel hinzufügen", "%d active": "%d aktiv",
+            "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
+        ],
+        "it": [
+            "Claude metrics": "Metriche Claude",
+            "Usage": "Utilizzo", "Code": "Codice", "Trends": "Tendenze",
+            "Open usage page": "Apri pagina utilizzo",
+            "Switch account…": "Cambia account…",
+            "Log out (disconnect Claude.ai)": "Disconnetti (Claude.ai)",
+            "Show % in menu bar": "Mostra % nella barra dei menu",
+            "Currency": "Valuta", "Launch at login": "Avvia all'accesso",
+            "Notifications…": "Notifiche…", "Quit Halo": "Esci da Halo",
+            "Updated %@": "Aggiornato %@", "Local data only": "Solo dati locali",
+            "live": "live", "offline": "offline",
+            "just now": "proprio ora", "soon": "a breve", "%ds ago": "%ds fa", "%dm ago": "%dm fa", "%dh ago": "%dh fa",
+            "Checking session…": "Verifica sessione…", "Loading usage…": "Caricamento utilizzo…",
+            "You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.": "Hai effettuato l'accesso. Se non compare nulla,\nl'endpoint di utilizzo di Claude potrebbe essere cambiato.",
+            "Not signed in to Claude.ai": "Non hai effettuato l'accesso a Claude.ai",
+            "Usage limits live in your account.\nSign in once to track them.": "I limiti sono nel tuo account.\nAccedi una volta per monitorarli.",
+            "Sign in": "Accedi",
+            "Session · 5-Hour": "Sessione · 5 ore", "Weekly · 7-Day": "Settimana · 7 giorni",
+            "Used": "Usato", "Remaining": "Rimanente", "Resets in": "Si azzera tra",
+            "WEEKLY BY MODEL": "PER MODELLO (SETT.)", "EXTRA USAGE": "UTILIZZO EXTRA",
+            "%@ est. this week": "~%@ stim. questa sett.", "%d%% limit": "%d%% del limite",
+            "Today": "Oggi", "This Week": "Questa settimana",
+            "Est. API cost": "Costo API stim.", "Lines written": "Righe scritte",
+            "Files edited": "File modificati", "Top model": "Modello principale", "Streak": "Serie",
+            "%d day": "%d giorno", "%d days": "%d giorni",
+            "Weekly Est. API Cost": "Costo API stim. settimanale", "30-Day Est. API Cost": "Costo API stim. 30 giorni",
+            "3-day trend": "tendenza 3 giorni", "By project": "Per progetto", "cumulative %": "% cumulativo",
+            "TOP PROJECTS · THIS WEEK": "PROGETTI TOP · QUESTA SETT.",
+            "No project activity yet.": "Ancora nessuna attività di progetto.",
+            "Tokens today": "Token oggi", "Cost today": "Costo oggi", "Session 5h": "Sessione 5h", "Weekly": "Settimana",
+            "Estimate at Claude's API list prices — not your subscription bill.": "Stima ai prezzi di listino dell'API di Claude, non la tua fattura di abbonamento.",
+            "Notification rules": "Regole di notifica",
+            "Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model.": "Ricevi una notifica quando una metrica supera una soglia. I limiti dell'account vengono da claude.ai; le regole di token e costo leggono i log di Claude Code di questo Mac e possono mirare a un modello.",
+            "No rules yet.": "Ancora nessuna regola.", "Add rule": "Aggiungi regola", "%d active": "%d attive",
+            "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
+        ],
+        "pt": [
+            "Claude metrics": "Métricas do Claude",
+            "Usage": "Uso", "Code": "Código", "Trends": "Tendências",
+            "Open usage page": "Abrir página de uso",
+            "Switch account…": "Mudar de conta…",
+            "Log out (disconnect Claude.ai)": "Terminar sessão (desligar Claude.ai)",
+            "Show % in menu bar": "Mostrar % na barra de menus",
+            "Currency": "Moeda", "Launch at login": "Iniciar ao arrancar",
+            "Notifications…": "Notificações…", "Quit Halo": "Sair do Halo",
+            "Updated %@": "Atualizado %@", "Local data only": "Apenas dados locais",
+            "live": "ao vivo", "offline": "offline",
+            "just now": "agora mesmo", "soon": "em breve", "%ds ago": "há %ds", "%dm ago": "há %dm", "%dh ago": "há %dh",
+            "Checking session…": "A verificar sessão…", "Loading usage…": "A carregar uso…",
+            "You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.": "Tem sessão iniciada. Se não aparecer nada,\no endpoint de uso do Claude pode ter mudado.",
+            "Not signed in to Claude.ai": "Sem sessão iniciada no Claude.ai",
+            "Usage limits live in your account.\nSign in once to track them.": "Os limites estão na sua conta.\nInicie sessão uma vez para acompanhá-los.",
+            "Sign in": "Iniciar sessão",
+            "Session · 5-Hour": "Sessão · 5 horas", "Weekly · 7-Day": "Semana · 7 dias",
+            "Used": "Usado", "Remaining": "Restante", "Resets in": "Repõe em",
+            "WEEKLY BY MODEL": "POR MODELO (SEMANA)", "EXTRA USAGE": "USO EXTRA",
+            "%@ est. this week": "~%@ est. esta semana", "%d%% limit": "%d%% do limite",
+            "Today": "Hoje", "This Week": "Esta semana",
+            "Est. API cost": "Custo API est.", "Lines written": "Linhas escritas",
+            "Files edited": "Ficheiros editados", "Top model": "Modelo principal", "Streak": "Sequência",
+            "%d day": "%d dia", "%d days": "%d dias",
+            "Weekly Est. API Cost": "Custo API est. semanal", "30-Day Est. API Cost": "Custo API est. 30 dias",
+            "3-day trend": "tendência 3 dias", "By project": "Por projeto", "cumulative %": "% acumulado",
+            "TOP PROJECTS · THIS WEEK": "PROJETOS TOP · ESTA SEMANA",
+            "No project activity yet.": "Ainda sem atividade de projetos.",
+            "Tokens today": "Tokens hoje", "Cost today": "Custo hoje", "Session 5h": "Sessão 5h", "Weekly": "Semana",
+            "Estimate at Claude's API list prices — not your subscription bill.": "Estimativa aos preços de tabela da API do Claude, não a sua fatura de subscrição.",
+            "Notification rules": "Regras de notificação",
+            "Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model.": "Receba aviso quando uma métrica ultrapassar um limite. Os limites da conta vêm de claude.ai; as regras de tokens e custo leem os registos do Claude Code deste Mac e podem visar um modelo.",
+            "No rules yet.": "Ainda sem regras.", "Add rule": "Adicionar regra", "%d active": "%d ativas",
+            "Any model": "Qualquer modelo", "Whole account": "Conta inteira", "alert at ≥": "alertar em ≥",
+        ],
+    ]
+}

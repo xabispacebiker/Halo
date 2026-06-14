@@ -7,10 +7,10 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Notification rules")
+                Text(L.t("Notification rules"))
                     .font(.system(size: 16, weight: .semibold, design: .serif))
                     .foregroundStyle(Theme.text)
-                Text("Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model.")
+                Text(L.t("Get notified when a metric crosses a threshold. Account limits come from claude.ai; token and cost rules read this Mac's Claude Code logs and can target one model."))
                     .font(.system(size: 11.5)).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -31,7 +31,7 @@ struct SettingsView: View {
                         }
                     }
                     if rules.rules.isEmpty {
-                        Text("No rules yet.").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                        Text(L.t("No rules yet.")).font(.system(size: 12)).foregroundStyle(Theme.faint)
                             .frame(maxWidth: .infinity).padding(.vertical, 24)
                     }
                 }
@@ -42,10 +42,10 @@ struct SettingsView: View {
 
             HStack {
                 Button { rules.add() } label: {
-                    Label("Add rule", systemImage: "plus")
+                    Label(L.t("Add rule"), systemImage: "plus")
                 }
                 Spacer()
-                Text("\(rules.rules.filter(\.enabled).count) active")
+                Text(L.t("%d active", rules.rules.filter(\.enabled).count))
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
             .padding(14)
@@ -84,15 +84,15 @@ private struct RuleCard: View {
                     Picker("", selection: Binding(
                         get: { rule.model ?? "any" },
                         set: { rule.model = $0 == "any" ? nil : $0 })) {
-                        Text("Any model").tag("any")
+                        Text(L.t("Any model")).tag("any")
                         ForEach(kRuleModels, id: \.self) { Text($0.capitalized).tag($0) }
                     }
                     .labelsHidden().frame(width: 130)
                 } else {
-                    Text("Whole account").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                    Text(L.t("Whole account")).font(.system(size: 11)).foregroundStyle(Theme.faint)
                 }
                 Spacer()
-                Text("alert at ≥").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                Text(L.t("alert at ≥")).font(.system(size: 11)).foregroundStyle(Theme.muted)
                 TextField("", value: $rule.threshold, format: .number)
                     .textFieldStyle(.roundedBorder).frame(width: 92).multilineTextAlignment(.trailing)
                 Text(unit).font(.system(size: 11)).foregroundStyle(Theme.muted).frame(width: 42, alignment: .leading)

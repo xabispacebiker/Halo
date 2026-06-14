@@ -128,27 +128,27 @@ struct ConnectCard: View {
             switch mode {
             case .checking:
                 ProgressView().controlSize(.small)
-                Text("Checking session…").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Text(L.t("Checking session…")).font(.system(size: 12)).foregroundStyle(Theme.muted)
             case .loading:
                 // Signed in — waiting for the usage endpoint. Spinner is honest here.
                 ProgressView().controlSize(.small)
-                Text("Loading usage…")
+                Text(L.t("Loading usage…"))
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                Text("You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed.")
+                Text(L.t("You're signed in. If this doesn't fill in,\nClaude's usage endpoint may have changed."))
                     .font(.system(size: 11)).multilineTextAlignment(.center).foregroundStyle(Theme.muted)
             case .signedOut:
                 Image(systemName: "person.crop.circle.badge.questionmark")
                     .font(.system(size: 30, weight: .light))
                     .foregroundStyle(Theme.faint)
-                Text("Not signed in to Claude.ai")
+                Text(L.t("Not signed in to Claude.ai"))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.text)
-                Text("Usage limits live in your account.\nSign in once to track them.")
+                Text(L.t("Usage limits live in your account.\nSign in once to track them."))
                     .font(.system(size: 11))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.muted)
                 Button(action: onSignIn) {
-                    Text("Sign in")
+                    Text(L.t("Sign in"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 18).padding(.vertical, 7)
                         .background(Theme.accent)
@@ -173,7 +173,7 @@ enum Format {
         if raw.first == "2", let date = ISO8601DateFormatter().date(from: raw)
             ?? iso8601Frac.date(from: raw) {
             let diff = date.timeIntervalSinceNow
-            if diff <= 0 { return "soon" }
+            if diff <= 0 { return L.t("soon") }
             let h = Int(diff) / 3600, m = (Int(diff) % 3600) / 60
             if h >= 24 { return "\(h / 24)d \(h % 24)h" }
             return h > 0 ? "\(h)h \(m)m" : "\(m)m"
@@ -210,9 +210,9 @@ enum Format {
     static func ago(_ date: Date?) -> String {
         guard let date else { return "—" }
         let s = Int(Date().timeIntervalSince(date))
-        if s < 5 { return "just now" }
-        if s < 60 { return "\(s)s ago" }
-        if s < 3600 { return "\(s / 60)m ago" }
-        return "\(s / 3600)h ago"
+        if s < 5 { return L.t("just now") }
+        if s < 60 { return L.t("%ds ago", s) }
+        if s < 3600 { return L.t("%dm ago", s / 60) }
+        return L.t("%dh ago", s / 3600)
     }
 }

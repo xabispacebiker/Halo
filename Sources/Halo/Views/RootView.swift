@@ -44,7 +44,7 @@ struct RootView: View {
                 Text("Halo")
                     .font(.system(size: 15, weight: .semibold, design: .serif))
                     .foregroundStyle(Theme.text)
-                Text("Claude metrics")
+                Text(L.t("Claude metrics"))
                     .font(.system(size: 9, weight: .medium)).tracking(0.4)
                     .foregroundStyle(Theme.faint)
             }
@@ -58,29 +58,29 @@ struct RootView: View {
     private var settingsMenu: some View {
         Menu {
             Button { NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!) } label: {
-                Label("Open usage page", systemImage: "safari")
+                Label(L.t("Open usage page"), systemImage: "safari")
             }
             Divider()
-            Button("Switch account…") { state.usage.logOut(thenLogin: true) }
-            Button("Log out (disconnect Claude.ai)") { state.usage.logOut() }
+            Button(L.t("Switch account…")) { state.usage.logOut(thenLogin: true) }
+            Button(L.t("Log out (disconnect Claude.ai)")) { state.usage.logOut() }
             Divider()
-            Toggle("Show % in menu bar", isOn: Binding(
+            Toggle(L.t("Show % in menu bar"), isOn: Binding(
                 get: { state.showBarPercent },
                 set: { state.setShowBarPercent($0) }))
-            Picker("Currency", selection: Binding(
+            Picker(L.t("Currency"), selection: Binding(
                 get: { state.currency.code },
                 set: { code in state.setCurrency(code == "USD" ? .usd : code == "GBP" ? .gbp : .eur) })) {
                 Text("Euro (€)").tag("EUR")
                 Text("US Dollar ($)").tag("USD")
                 Text("Pound (£)").tag("GBP")
             }
-            Toggle("Launch at login", isOn: Binding(
+            Toggle(L.t("Launch at login"), isOn: Binding(
                 get: { LaunchAtLogin.isEnabled },
                 set: { LaunchAtLogin.isEnabled = $0 }))
             Divider()
-            Button("Notifications…") { state.openSettings() }
+            Button(L.t("Notifications…")) { state.openSettings() }
             Divider()
-            Button("Quit Halo") { NSApp.terminate(nil) }
+            Button(L.t("Quit Halo")) { NSApp.terminate(nil) }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .semibold))
@@ -101,7 +101,7 @@ struct RootView: View {
                     withAnimation(.easeOut(duration: 0.15)) { state.selectedTab = tab }
                 } label: {
                     VStack(spacing: 5) {
-                        Text(tab.title)
+                        Text(L.t(tab.title))
                             .font(.system(size: 11.5, weight: active ? .semibold : .medium))
                             .foregroundStyle(active ? Theme.accent : Theme.muted)
                         Rectangle()
@@ -143,14 +143,14 @@ struct RootView: View {
     private var footer: some View {
         TimelineView(.periodic(from: .now, by: 5)) { _ in
             HStack {
-                Text(state.usage.lastUpdated != nil ? "Updated \(Format.ago(state.usage.lastUpdated))" : "Local data only")
+                Text(state.usage.lastUpdated != nil ? L.t("Updated %@", Format.ago(state.usage.lastUpdated)) : L.t("Local data only"))
                     .font(.system(size: 10)).foregroundStyle(Theme.muted)
                 Spacer()
                 HStack(spacing: 5) {
                     Circle()
                         .fill(state.usage.hasSession ? Theme.ringLow : Theme.faint)
                         .frame(width: 7, height: 7)
-                    Text(state.usage.hasSession ? "live" : "offline")
+                    Text(state.usage.hasSession ? L.t("live") : L.t("offline"))
                         .font(.system(size: 10)).foregroundStyle(Theme.muted)
                 }
             }

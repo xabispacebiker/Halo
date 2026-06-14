@@ -33,8 +33,8 @@ struct UsageView: View {
         // (slower) local data finally lands — a visible jump on every launch.
         if let u = state.usage.usage, state.statsLoaded {
             VStack(spacing: 10) {
-                if let fh = u.fiveHour { UsageCard(title: "Session · 5-Hour", bucket: fh) }
-                if let sd = u.sevenDay { UsageCard(title: "Weekly · 7-Day", bucket: sd) }
+                if let fh = u.fiveHour { UsageCard(title: L.t("Session · 5-Hour"), bucket: fh) }
+                if let sd = u.sevenDay { UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd) }
                 if !state.code.weekByModel.isEmpty {
                     WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel, currency: state.currency)
                 }
@@ -61,9 +61,9 @@ struct UsageCard: View {
             HStack(spacing: 14) {
                 ProgressRing(pct: pct, size: 84)
                 VStack(spacing: 7) {
-                    usageStat("Used", "\(Int(pct))%")
-                    usageStat("Remaining", "\(Int(100 - pct))%")
-                    usageStat("Resets in", Format.countdown(bucket.resetsAt))
+                    usageStat(L.t("Used"), "\(Int(pct))%")
+                    usageStat(L.t("Remaining"), "\(Int(100 - pct))%")
+                    usageStat(L.t("Resets in"), Format.countdown(bucket.resetsAt))
                 }
             }
         }
@@ -158,19 +158,19 @@ struct WeeklyByModelCard: View {
     }
 
     var body: some View {
-        SwipeCarousel(title: "WEEKLY BY MODEL", names: names) { name in
+        SwipeCarousel(title: L.t("WEEKLY BY MODEL"), names: names) { name in
             let use = local[name] ?? ModelUse()
             let pct = accountPct[name]?.utilization
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                     if let pct {
-                        Text("\(pct)% limit").font(.system(size: 10, weight: .medium))
+                        Text(L.t("%d%% limit", pct)).font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.ringColor(Double(pct)))
                     }
                 }
                 Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
-                Text("\(currency.format(use.cost)) est. this week").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                Text(L.t("%@ est. this week", currency.format(use.cost))).font(.system(size: 10)).foregroundStyle(Theme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -190,7 +190,7 @@ struct TopProjectsList: View {
     var body: some View {
         let maxTok = max(projects.first?.value.tokens ?? 1, 1)
         VStack(alignment: .leading, spacing: 5) {
-            Text("TOP PROJECTS · THIS WEEK").font(.system(size: 10, weight: .semibold)).tracking(0.7)
+            Text(L.t("TOP PROJECTS · THIS WEEK")).font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
             VStack(spacing: 3) {
                 ForEach(Array(projects.enumerated()), id: \.element.key) { pair in
@@ -232,7 +232,7 @@ struct ExtraUsageCard: View {
     let extra: ExtraUsage
     var body: some View {
         HStack {
-            Text("EXTRA USAGE").font(.system(size: 10, weight: .semibold)).tracking(0.7)
+            Text(L.t("EXTRA USAGE")).font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
             Spacer()
             Text(extra.spent ?? "—").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.accent)
@@ -252,21 +252,21 @@ struct CodeView: View {
         let c = state.currency
         let weekTop = state.code.weekByModel.max { $0.value.tokens < $1.value.tokens }?.key
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Today")
+            SectionLabel(text: L.t("Today"))
             GroupedRows {
                 StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(t.tokens), emphasised: true)
-                StatRow(icon: "creditcard", name: "Est. API cost", value: c.format(t.cost), emphasised: true,
-                        help: "Estimate at Claude's API list prices — not your subscription bill.")
-                StatRow(icon: "pencil.line", name: "Lines written", value: Format.count(t.lines, active: t.tokens > 0), emphasised: true)
-                StatRow(icon: "doc.text", name: "Files edited", value: Format.count(t.files, active: t.tokens > 0), emphasised: true)
+                StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(t.cost), emphasised: true,
+                        help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
+                StatRow(icon: "pencil.line", name: L.t("Lines written"), value: Format.count(t.lines, active: t.tokens > 0), emphasised: true)
+                StatRow(icon: "doc.text", name: L.t("Files edited"), value: Format.count(t.files, active: t.tokens > 0), emphasised: true)
             }
-            SectionLabel(text: "This Week").padding(.top, 2)
+            SectionLabel(text: L.t("This Week")).padding(.top, 2)
             GroupedRows {
                 StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(w.tokens), emphasised: true)
-                StatRow(icon: "creditcard", name: "Est. API cost", value: c.format(w.cost), emphasised: true,
-                        help: "Estimate at Claude's API list prices — not your subscription bill.")
-                StatRow(icon: "cpu", name: "Top model", value: weekTop?.capitalized ?? "—", emphasised: true)
-                StatRow(icon: "flame.fill", name: "Streak", value: w.streak == 0 ? "—" : "\(w.streak) day\(w.streak == 1 ? "" : "s")", emphasised: true)
+                StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(w.cost), emphasised: true,
+                        help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
+                StatRow(icon: "cpu", name: L.t("Top model"), value: weekTop?.capitalized ?? "—", emphasised: true)
+                StatRow(icon: "flame.fill", name: L.t("Streak"), value: w.streak == 0 ? "—" : L.days(w.streak), emphasised: true)
             }
         }
     }
@@ -288,7 +288,7 @@ struct TrendsView: View {
         let avgDay = data.isEmpty ? 0 : total / Double(data.count)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionLabel(text: state.trendsRange30 ? "30-Day Est. API Cost" : "Weekly Est. API Cost")
+                SectionLabel(text: state.trendsRange30 ? L.t("30-Day Est. API Cost") : L.t("Weekly Est. API Cost"))
                 Spacer()
                 Picker("", selection: $state.trendsRange30) {
                     Text("7d").tag(false); Text("30d").tag(true)
@@ -296,8 +296,8 @@ struct TrendsView: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
             }
             HStack(spacing: 6) {
-                Text("Total").font(.system(size: 11)).foregroundStyle(Theme.muted)
-                legend("3-day trend")
+                Text(L.t("Total")).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                legend(L.t("3-day trend"))
                 Spacer()
                 Text(state.currency.format(total)).font(.serifNumber(15)).foregroundStyle(Theme.accent)
                 if avgDay > 0 {
@@ -339,8 +339,8 @@ struct TrendsView: View {
         }()
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SectionLabel(text: "By project")
-                legend("cumulative %")
+                SectionLabel(text: L.t("By project"))
+                legend(L.t("cumulative %"))
                 Spacer()
                 if let last = pareto.last, last > 0 {
                     Text("top \(items.count) = \(Int((last * 100).rounded()))%")
@@ -348,7 +348,7 @@ struct TrendsView: View {
                 }
             }.padding(.top, 4)
             if items.isEmpty {
-                Text("No project activity yet.").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                Text(L.t("No project activity yet.")).font(.system(size: 11)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 GeometryReader { geo in
@@ -473,10 +473,10 @@ struct SpotlightView: View {
         let fh = state.usage.usage?.fiveHour?.utilization
         let sd = state.usage.usage?.sevenDay?.utilization
         return [
-            Metric(label: "Tokens today",  value: Format.tokens(t.tokens),        icon: "bolt.fill"),
-            Metric(label: "Cost today",    value: state.currency.format(t.cost),  icon: "creditcard"),
-            Metric(label: "Session 5h",    value: fh.map { "\($0)%" } ?? "—",     icon: "clock"),
-            Metric(label: "Weekly",        value: sd.map { "\($0)%" } ?? "—",     icon: "calendar"),
+            Metric(label: L.t("Tokens today"), value: Format.tokens(t.tokens),       icon: "bolt.fill"),
+            Metric(label: L.t("Cost today"),   value: state.currency.format(t.cost), icon: "creditcard"),
+            Metric(label: L.t("Session 5h"),   value: fh.map { "\($0)%" } ?? "—",    icon: "clock"),
+            Metric(label: L.t("Weekly"),       value: sd.map { "\($0)%" } ?? "—",    icon: "calendar"),
         ]
     }
     private var hero: Metric { metrics[featured % metrics.count] }

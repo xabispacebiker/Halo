@@ -182,6 +182,11 @@ final class StatsEngine: @unchecked Sendable {
         f.formatOptions = [.withInternetDateTime]
         return f
     }()
+    // Localized short weekday names (index 0 = Sunday, to match .weekday - 1).
+    private static let shortWeekdays: [String] = {
+        let f = DateFormatter(); f.locale = .current
+        return f.shortWeekdaySymbols ?? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    }()
 
     private func parseDate(_ s: String) -> Date? {
         Self.isoFormatter.date(from: s) ?? Self.isoFormatterNoFrac.date(from: s)
@@ -310,13 +315,12 @@ final class StatsEngine: @unchecked Sendable {
         }
         week.streak = streak
 
-        let dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         func trendSlice(_ days: Int) -> [TrendPoint] {
             (0..<days).reversed().map { i in
                 let d = cal.date(byAdding: .day, value: -i, to: todayStart)!
                 let key = dayKey(d)
                 let bucket = byDay[key] ?? (0, 0)
-                let label = days <= 7 ? dayNames[cal.component(.weekday, from: d) - 1]
+                let label = days <= 7 ? Self.shortWeekdays[cal.component(.weekday, from: d) - 1]
                                       : String(cal.component(.day, from: d))
                 return TrendPoint(day: label, date: key, tokens: bucket.tokens,
                                   cost: (bucket.cost * 10000).rounded() / 10000)

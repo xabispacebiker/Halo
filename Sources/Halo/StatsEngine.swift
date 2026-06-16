@@ -127,7 +127,11 @@ final class StatsEngine: @unchecked Sendable {
 
     private let root: URL
     private var cache: [String: FileEntry] = [:]
-    private var cal = Calendar(identifier: .gregorian) // local time zone by default
+    private var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)        // local time zone by default
+        c.firstWeekday = Calendar.current.firstWeekday  // Mon in ES/EU, Sun in US…
+        return c
+    }()
 
     init(root: URL? = nil) {
         self.root = root ?? FileManager.default.homeDirectoryForCurrentUser
@@ -277,9 +281,10 @@ final class StatsEngine: @unchecked Sendable {
         let (events, latency) = collect()
 
         let todayStart = cal.startOfDay(for: now)
-        let dow = cal.component(.weekday, from: todayStart) // 1=Sun
-        let backToMon = dow == 1 ? 6 : dow - 2
-        let weekStart = cal.date(byAdding: .day, value: -backToMon, to: todayStart)!
+        // Week starts on the locale's first weekday (Mon in ES/EU, Sun in US…).
+        let dow = cal.component(.weekday, from: todayStart)
+        let back = (dow - cal.firstWeekday + 7) % 7
+        let weekStart = cal.date(byAdding: .day, value: -back, to: todayStart)!
         let dayWindow: TimeInterval = 30 * 24 * 3600
 
         var today = TodayStats()

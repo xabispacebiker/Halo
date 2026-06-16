@@ -356,22 +356,45 @@ struct CodeView: View {
         let weekTop = state.code.weekByModel.max { $0.value.tokens < $1.value.tokens }?.key
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: L.t("Today"))
-            GroupedRows {
-                StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(t.tokens), emphasised: true)
-                StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(t.cost), emphasised: true,
-                        help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
-                StatRow(icon: "pencil.line", name: L.t("Lines written"), value: Format.count(t.lines, active: t.tokens > 0), emphasised: true)
-                StatRow(icon: "doc.text", name: L.t("Files edited"), value: Format.count(t.files, active: t.tokens > 0), emphasised: true)
+            if t.tokens > 0 {
+                GroupedRows {
+                    StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(t.tokens), emphasised: true)
+                    StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(t.cost), emphasised: true,
+                            help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
+                    StatRow(icon: "pencil.line", name: L.t("Lines written"), value: Format.count(t.lines, active: t.tokens > 0), emphasised: true)
+                    StatRow(icon: "doc.text", name: L.t("Files edited"), value: Format.count(t.files, active: t.tokens > 0), emphasised: true)
+                }
+            } else {
+                emptyState(L.t("No activity yet today"))
             }
             SectionLabel(text: L.t("This Week")).padding(.top, 2)
-            GroupedRows {
-                StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(w.tokens), emphasised: true)
-                StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(w.cost), emphasised: true,
-                        help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
-                StatRow(icon: "cpu", name: L.t("Top model"), value: weekTop?.capitalized ?? "—", emphasised: true)
-                StatRow(icon: "flame.fill", name: L.t("Streak"), value: w.streak == 0 ? "—" : L.days(w.streak), emphasised: true)
+            if w.tokens > 0 {
+                GroupedRows {
+                    StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(w.tokens), emphasised: true)
+                    StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(w.cost), emphasised: true,
+                            help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
+                    StatRow(icon: "cpu", name: L.t("Top model"), value: weekTop?.capitalized ?? "—", emphasised: true)
+                    StatRow(icon: "flame.fill", name: L.t("Streak"), value: w.streak == 0 ? "—" : L.days(w.streak), emphasised: true)
+                }
+            } else {
+                // Natural week resets at the start of the week; show a clear note
+                // (with the still-alive streak) instead of a column of dashes.
+                emptyState(L.t("No activity yet this week"),
+                           note: w.streak > 0 ? L.t("%@ streak", L.days(w.streak)) : nil)
             }
         }
+    }
+
+    private func emptyState(_ text: String, note: String? = nil) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: "moon.zzz").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.faint)
+            Text(text).font(.system(size: 12)).foregroundStyle(Theme.muted)
+            if let note {
+                Text(note).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 20)
+        .claudeCard()
     }
 }
 

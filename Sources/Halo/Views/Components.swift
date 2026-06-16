@@ -207,6 +207,14 @@ enum Format {
         return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
+    // Compact duration: "8s", "1m", "2m 5s".
+    static func duration(_ s: Double) -> String {
+        if s <= 0 { return "—" }
+        if s < 60 { return "\(Int(s.rounded()))s" }
+        let m = Int(s) / 60, sec = Int(s) % 60
+        return sec == 0 ? "\(m)m" : "\(m)m \(sec)s"
+    }
+
     static func ago(_ date: Date?) -> String {
         guard let date else { return "—" }
         let s = Int(Date().timeIntervalSince(date))

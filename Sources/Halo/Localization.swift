@@ -35,6 +35,9 @@ enum L {
     private static let table: [String: [String: String]] = [
         "es": [
             "Claude metrics": "Métricas de Claude",
+            "Speed": "Velocidad", "Response time · by hour": "Tiempo de respuesta · por hora",
+            "%d samples": "%d muestras", "No response-time data yet.": "Aún sin datos de tiempo de respuesta.",
+            "Fastest": "Más rápida", "Slowest": "Más lenta", "Now": "Ahora",
             "Usage": "Uso", "Code": "Código", "Trends": "Tendencias",
             "Open usage page": "Abrir página de uso",
             "Switch account…": "Cambiar de cuenta…",
@@ -71,6 +74,9 @@ enum L {
         ],
         "fr": [
             "Claude metrics": "Métriques Claude",
+            "Speed": "Vitesse", "Response time · by hour": "Temps de réponse · par heure",
+            "%d samples": "%d échantillons", "No response-time data yet.": "Pas encore de données de temps de réponse.",
+            "Fastest": "Plus rapide", "Slowest": "Plus lente", "Now": "Maintenant",
             "Usage": "Utilisation", "Code": "Code", "Trends": "Tendances",
             "Open usage page": "Ouvrir la page d'utilisation",
             "Switch account…": "Changer de compte…",
@@ -107,6 +113,9 @@ enum L {
         ],
         "de": [
             "Claude metrics": "Claude-Metriken",
+            "Speed": "Tempo", "Response time · by hour": "Antwortzeit · nach Stunde",
+            "%d samples": "%d Messungen", "No response-time data yet.": "Noch keine Antwortzeit-Daten.",
+            "Fastest": "Am schnellsten", "Slowest": "Am langsamsten", "Now": "Jetzt",
             "Usage": "Nutzung", "Code": "Code", "Trends": "Trends",
             "Open usage page": "Nutzungsseite öffnen",
             "Switch account…": "Konto wechseln…",
@@ -144,6 +153,9 @@ enum L {
         ],
         "it": [
             "Claude metrics": "Metriche Claude",
+            "Speed": "Velocità", "Response time · by hour": "Tempo di risposta · per ora",
+            "%d samples": "%d campioni", "No response-time data yet.": "Ancora nessun dato sui tempi di risposta.",
+            "Fastest": "Più veloce", "Slowest": "Più lenta", "Now": "Adesso",
             "Usage": "Utilizzo", "Code": "Codice", "Trends": "Tendenze",
             "Open usage page": "Apri pagina utilizzo",
             "Switch account…": "Cambia account…",
@@ -180,6 +192,9 @@ enum L {
         ],
         "pt": [
             "Claude metrics": "Métricas do Claude",
+            "Speed": "Velocidade", "Response time · by hour": "Tempo de resposta · por hora",
+            "%d samples": "%d amostras", "No response-time data yet.": "Ainda sem dados de tempo de resposta.",
+            "Fastest": "Mais rápida", "Slowest": "Mais lenta", "Now": "Agora",
             "Usage": "Uso", "Code": "Código", "Trends": "Tendências",
             "Open usage page": "Abrir página de uso",
             "Switch account…": "Mudar de conta…",

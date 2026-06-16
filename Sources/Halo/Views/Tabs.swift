@@ -180,6 +180,107 @@ struct WeeklyByModelCard: View {
 
 // Swipeable "top projects this week" card — one project per page, same paging
 // pattern as WeeklyByModelCard. Used in Spotlight.
+// ── Speed ───────────────────────────────────────────────────────────────────────
+
+// Response time by hour of day: when Claude tends to answer fast vs slow.
+// Bars coloured green (fast) → red (slow) relative to the user's own range.
+struct SpeedView: View {
+    @EnvironmentObject var state: AppState
+
+    private var hours: [HourLatency] { state.code.responseByHour.filter { $0.count > 0 } }
+    private var nowHour: Int { Calendar.current.component(.hour, from: Date()) }
+
+    var body: some View {
+        let hs = hours
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel(text: L.t("Response time · by hour"))
+                Spacer()
+                let total = hs.reduce(0) { $0 + $1.count }
+                if total > 0 {
+                    Text(L.t("%d samples", total)).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.faint)
+                }
+            }
+            if hs.isEmpty {
+                Text(L.t("No response-time data yet.")).font(.system(size: 11)).foregroundStyle(Theme.faint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24)
+            } else {
+                chart(hs)
+                summary(hs)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func chart(_ hs: [HourLatency]) -> some View {
+        let byHour = Dictionary(uniqueKeysWithValues: hs.map { ($0.hour, $0.median) })
+        let medians = hs.map(\.median)
+        let lo = medians.min() ?? 0, hi = max(medians.max() ?? 1, 0.001)
+        return VStack(spacing: 4) {
+            GeometryReader { geo in
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(0..<24, id: \.self) { h in
+                        let m = byHour[h]
+                        let pct = (hi > lo) ? ((m ?? lo) - lo) / (hi - lo) * 100 : 0
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(m != nil ? Theme.ringColor(pct) : Theme.ringTrack)
+                            .frame(height: m != nil ? max(3, geo.size.height * CGFloat(m! / hi)) : 2)
+                            .frame(maxWidth: .infinity)
+                            .overlay(alignment: .top) {
+                                if h == nowHour {
+                                    Circle().fill(Theme.text).frame(width: 4, height: 4).offset(y: -6)
+                                }
+                            }
+                            .help(m != nil ? "\(h)h · \(Format.duration(m!))" : "\(h)h · —")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+            .frame(maxHeight: .infinity)
+            HStack(spacing: 2) {
+                ForEach(0..<24, id: \.self) { h in
+                    Text(h % 6 == 0 ? "\(h)" : "")
+                        .font(.system(size: 8, weight: h == nowHour ? .bold : .regular))
+                        .foregroundStyle(h == nowHour ? Theme.accent : Theme.faint)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func summary(_ hs: [HourLatency]) -> some View {
+        // Prefer hours with enough samples to be trustworthy.
+        let pool = hs.filter { $0.count >= 3 }.isEmpty ? hs : hs.filter { $0.count >= 3 }
+        let fastest = pool.min { $0.median < $1.median }
+        let slowest = pool.max { $0.median < $1.median }
+        let now = hs.first { $0.hour == nowHour }
+        return VStack(spacing: 0) {
+            if let f = fastest { row(Theme.ringLow, L.t("Fastest"), f); divider() }
+            if let s = slowest { row(Theme.ringHigh, L.t("Slowest"), s); if now != nil { divider() } }
+            if let n = now { row(Theme.accent, L.t("Now"), n) }
+        }
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border, lineWidth: 1))
+    }
+
+    private func divider() -> some View {
+        Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, 11)
+    }
+
+    private func row(_ color: Color, _ label: String, _ h: HourLatency) -> some View {
+        HStack(spacing: 9) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(label).font(.system(size: 12.5)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            Text(String(format: "%02dh", h.hour)).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            Text(Format.duration(h.median)).font(.system(size: 13, weight: .semibold, design: .serif))
+                .foregroundStyle(color).frame(width: 56, alignment: .trailing)
+        }
+        .padding(.vertical, 9).padding(.horizontal, 11)
+    }
+}
+
 // Top projects at a glance: ranked rows, each backed by a proportional bar
 // (width ∝ that project's share of the week). All visible at once — no swipe.
 struct TopProjectsList: View {

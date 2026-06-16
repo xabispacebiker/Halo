@@ -104,6 +104,7 @@ struct RootView: View {
                     VStack(spacing: 5) {
                         Text(L.t(tab.title))
                             .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                            .lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(active ? Theme.accent : Theme.muted)
                         Rectangle()
                             .fill(active ? Theme.accent : .clear)
@@ -115,7 +116,7 @@ struct RootView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 10)
         .padding(.top, 8)
     }
 
@@ -134,6 +135,8 @@ struct RootView: View {
                 TrendsView().padding(14)
             case .spotlight:
                 SpotlightView().padding(14)
+            case .speed:
+                SpeedView().padding(14)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

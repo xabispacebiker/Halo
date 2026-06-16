@@ -29,6 +29,13 @@ struct ModelUse: Equatable {
     var cost = 0.0
 }
 
+// Median response time (seconds) for a given hour of day, over the window.
+struct HourLatency: Equatable {
+    let hour: Int      // 0…23, local time
+    let median: Double // seconds
+    let count: Int     // samples that hour
+}
+
 struct CodeStats: Equatable {
     var today = TodayStats()
     var week = WeekStats()
@@ -40,6 +47,7 @@ struct CodeStats: Equatable {
     var weekByModel: [String: ModelUse] = [:]
     var weekByProject: [String: ModelUse] = [:]   // tokens/cost per project this week
     var monthByProject: [String: ModelUse] = [:]  // …and over the last 30 days (Trends 30d)
+    var responseByHour: [HourLatency] = []        // median response time per hour of day (Speed)
     var lastUpdated = Date()
     var hasData = false
 }
@@ -110,7 +118,11 @@ final class StatsEngine: @unchecked Sendable {
         let size: Int
         let mtime: TimeInterval
         let events: [Event]
+        let samples: [LatencySample]
     }
+
+    // One user→assistant gap: a proxy for response time, bucketed by local hour.
+    struct LatencySample { let ts: Date; let hour: Int; let seconds: Double }
 
     private let root: URL
     private var cache: [String: FileEntry] = [:]
@@ -137,39 +149,61 @@ final class StatsEngine: @unchecked Sendable {
         return out
     }
 
-    private func collectEvents() -> [Event] {
+    private func collect() -> (events: [Event], samples: [LatencySample]) {
         let files = jsonlFiles()
         let alive = Set(files.map(\.path))
         var events: [Event] = []
+        var samples: [LatencySample] = []
         for url in files {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attrs?[.size] as? Int) ?? 0
             let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
             if let e = cache[url.path], e.size == size, e.mtime == mtime {
                 events.append(contentsOf: e.events)
+                samples.append(contentsOf: e.samples)
             } else {
                 let parsed = parseFile(url)
-                cache[url.path] = FileEntry(size: size, mtime: mtime, events: parsed)
-                events.append(contentsOf: parsed)
+                cache[url.path] = FileEntry(size: size, mtime: mtime, events: parsed.events, samples: parsed.samples)
+                events.append(contentsOf: parsed.events)
+                samples.append(contentsOf: parsed.samples)
             }
         }
         for key in cache.keys where !alive.contains(key) { cache.removeValue(forKey: key) }
-        return events
+        return (events, samples)
     }
 
-    private func parseFile(_ url: URL) -> [Event] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
+    private func parseFile(_ url: URL) -> (events: [Event], samples: [LatencySample]) {
+        guard let data = try? Data(contentsOf: url) else { return ([], []) }
         let project = url.deletingLastPathComponent().lastPathComponent
         var events: [Event] = []
+        var samples: [LatencySample] = []
+        var lastUserTs: Date? = nil   // for the user→assistant response-time gap
         // Split on newlines without making one huge String first.
         var start = data.startIndex
         let nl: UInt8 = 0x0a
         while start < data.endIndex {
             let end = data[start...].firstIndex(of: nl) ?? data.endIndex
-            if end > start, let ev = parseLine(data[start..<end], project: project) { events.append(ev) }
+            if end > start,
+               let obj = try? JSONSerialization.jsonObject(with: data[start..<end]) as? [String: Any],
+               let type = obj["type"] as? String,
+               let ts = (obj["timestamp"] as? String).flatMap(parseDate) {
+                if type == "user" {
+                    lastUserTs = ts
+                } else if type == "assistant" {
+                    events.append(parseAssistant(obj, ts: ts, project: project))
+                    if let u = lastUserTs {
+                        let gap = ts.timeIntervalSince(u)
+                        // Drop non-positive and very long gaps (paused sessions).
+                        if gap > 0, gap < 600 {
+                            samples.append(LatencySample(ts: ts, hour: cal.component(.hour, from: ts), seconds: gap))
+                        }
+                        lastUserTs = nil
+                    }
+                }
+            }
             start = end < data.endIndex ? data.index(after: end) : data.endIndex
         }
-        return events
+        return (events, samples)
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {
@@ -188,16 +222,18 @@ final class StatsEngine: @unchecked Sendable {
         return f.shortWeekdaySymbols ?? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     }()
 
+    private static func median(_ xs: [Double]) -> Double {
+        guard !xs.isEmpty else { return 0 }
+        let s = xs.sorted()
+        let m = s.count / 2
+        return s.count % 2 == 0 ? (s[m - 1] + s[m]) / 2 : s[m]
+    }
+
     private func parseDate(_ s: String) -> Date? {
         Self.isoFormatter.date(from: s) ?? Self.isoFormatterNoFrac.date(from: s)
     }
 
-    private func parseLine(_ slice: Data, project: String) -> Event? {
-        guard let obj = try? JSONSerialization.jsonObject(with: slice) as? [String: Any],
-              (obj["type"] as? String) == "assistant",
-              let tsStr = obj["timestamp"] as? String,
-              let ts = parseDate(tsStr) else { return nil }
-
+    private func parseAssistant(_ obj: [String: Any], ts: Date, project: String) -> Event {
         let message = obj["message"] as? [String: Any] ?? [:]
         let model = message["model"] as? String ?? ""
         let u = message["usage"] as? [String: Any] ?? [:]
@@ -237,7 +273,7 @@ final class StatsEngine: @unchecked Sendable {
     // MARK: Aggregation
 
     func refresh(now: Date = Date()) -> CodeStats {
-        let events = collectEvents()
+        let (events, latency) = collect()
 
         let todayStart = cal.startOfDay(for: now)
         let dow = cal.component(.weekday, from: todayStart) // 1=Sun
@@ -335,12 +371,21 @@ final class StatsEngine: @unchecked Sendable {
             dict.mapValues { ModelUse(tokens: $0.tokens, cost: ($0.cost * 10000).rounded() / 10000) }
         }
 
+        // Response time (user→assistant gap) by local hour, last 30 days, median.
+        let latencyCutoff = now.addingTimeInterval(-dayWindow)
+        var latencyByHour: [Int: [Double]] = [:]
+        for s in latency where s.ts >= latencyCutoff { latencyByHour[s.hour, default: []].append(s.seconds) }
+        let responseByHour = latencyByHour
+            .map { HourLatency(hour: $0.key, median: Self.median($0.value), count: $0.value.count) }
+            .sorted { $0.hour < $1.hour }
+
         return CodeStats(today: today, week: week,
                          trends7: trendSlice(7), trends30: trendSlice(30),
                          fiveHourByModel: round4(fiveHourByModel),
                          todayByModel: round4(todayByModel), weekByModel: round4(weekByModel),
                          weekByProject: round4(weekByProject),
                          monthByProject: round4(monthByProject),
+                         responseByHour: responseByHour,
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

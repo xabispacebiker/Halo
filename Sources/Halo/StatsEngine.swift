@@ -47,7 +47,8 @@ struct CodeStats: Equatable {
     var weekByModel: [String: ModelUse] = [:]
     var weekByProject: [String: ModelUse] = [:]   // tokens/cost per project this week
     var monthByProject: [String: ModelUse] = [:]  // …and over the last 30 days (Trends 30d)
-    var responseByHour: [HourLatency] = []        // median response time per hour of day (Speed)
+    var responseByHour7: [HourLatency] = []       // median response time per hour (last 7 days)
+    var responseByHour30: [HourLatency] = []      // …and last 30 days (Speed chart, 7d/30d toggle)
     var lastUpdated = Date()
     var hasData = false
 }
@@ -371,13 +372,15 @@ final class StatsEngine: @unchecked Sendable {
             dict.mapValues { ModelUse(tokens: $0.tokens, cost: ($0.cost * 10000).rounded() / 10000) }
         }
 
-        // Response time (user→assistant gap) by local hour, last 30 days, median.
-        let latencyCutoff = now.addingTimeInterval(-dayWindow)
-        var latencyByHour: [Int: [Double]] = [:]
-        for s in latency where s.ts >= latencyCutoff { latencyByHour[s.hour, default: []].append(s.seconds) }
-        let responseByHour = latencyByHour
-            .map { HourLatency(hour: $0.key, median: Self.median($0.value), count: $0.value.count) }
-            .sorted { $0.hour < $1.hour }
+        // Response time (user→assistant gap) by local hour, median, per window.
+        func responseByHour(days: Int) -> [HourLatency] {
+            let cutoff = now.addingTimeInterval(-Double(days) * 24 * 3600)
+            var byHour: [Int: [Double]] = [:]
+            for s in latency where s.ts >= cutoff { byHour[s.hour, default: []].append(s.seconds) }
+            return byHour
+                .map { HourLatency(hour: $0.key, median: Self.median($0.value), count: $0.value.count) }
+                .sorted { $0.hour < $1.hour }
+        }
 
         return CodeStats(today: today, week: week,
                          trends7: trendSlice(7), trends30: trendSlice(30),
@@ -385,7 +388,7 @@ final class StatsEngine: @unchecked Sendable {
                          todayByModel: round4(todayByModel), weekByModel: round4(weekByModel),
                          weekByProject: round4(weekByProject),
                          monthByProject: round4(monthByProject),
-                         responseByHour: responseByHour,
+                         responseByHour7: responseByHour(days: 7), responseByHour30: responseByHour(days: 30),
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

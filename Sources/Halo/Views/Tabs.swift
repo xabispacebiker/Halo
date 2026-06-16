@@ -187,7 +187,9 @@ struct WeeklyByModelCard: View {
 struct SpeedView: View {
     @EnvironmentObject var state: AppState
 
-    private var hours: [HourLatency] { state.code.responseByHour.filter { $0.count > 0 } }
+    private var hours: [HourLatency] {
+        (state.trendsRange30 ? state.code.responseByHour30 : state.code.responseByHour7).filter { $0.count > 0 }
+    }
     private var nowHour: Int { Calendar.current.component(.hour, from: Date()) }
 
     var body: some View {
@@ -390,8 +392,13 @@ struct TrendsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Page dots — swipe the chart (or tap a dot) to switch.
+            // Global 7d/30d range (applies to all 3 charts) on the left, page dots
+            // on the right. Swipe the chart (or tap a dot) to switch pages.
             HStack {
+                Picker("", selection: $state.trendsRange30) {
+                    Text("7d").tag(false); Text("30d").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
                 Spacer()
                 HStack(spacing: 5) {
                     ForEach(0..<pageCount, id: \.self) { i in
@@ -438,14 +445,7 @@ struct TrendsView: View {
         let total = data.reduce(0) { $0 + $1.cost }
         let avgDay = data.isEmpty ? 0 : total / Double(data.count)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionLabel(text: state.trendsRange30 ? L.t("30-Day Est. API Cost") : L.t("Weekly Est. API Cost"))
-                Spacer()
-                Picker("", selection: $state.trendsRange30) {
-                    Text("7d").tag(false); Text("30d").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
-            }
+            SectionLabel(text: state.trendsRange30 ? L.t("30-Day Est. API Cost") : L.t("Weekly Est. API Cost"))
             HStack(spacing: 6) {
                 Text(L.t("Total")).font(.system(size: 11)).foregroundStyle(Theme.muted)
                 legend(L.t("3-day trend"))

@@ -3,7 +3,7 @@ import AppKit
 import UserNotifications
 
 enum Tab: String, CaseIterable, Identifiable {
-    case usage, code, trends, spotlight, speed
+    case usage, code, trends, spotlight
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -11,7 +11,6 @@ enum Tab: String, CaseIterable, Identifiable {
         case .code: return "Code"
         case .trends: return "Trends"
         case .spotlight: return "Spotlight"
-        case .speed: return "Speed"
         }
     }
 }

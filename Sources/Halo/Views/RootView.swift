@@ -116,7 +116,7 @@ struct RootView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 14)
         .padding(.top, 8)
     }
 
@@ -135,8 +135,6 @@ struct RootView: View {
                 TrendsView().padding(14)
             case .spotlight:
                 SpotlightView().padding(14)
-            case .speed:
-                SpeedView().padding(14)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

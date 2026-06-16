@@ -384,10 +384,60 @@ struct TrendsView: View {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    @State private var page = 0
+    @State private var dragX: CGFloat = 0
+    private let pageCount = 3   // cost · projects · speed
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Page dots — swipe the chart (or tap a dot) to switch.
+            HStack {
+                Spacer()
+                HStack(spacing: 5) {
+                    ForEach(0..<pageCount, id: \.self) { i in
+                        Circle().fill(i == page ? Theme.accent : Theme.border)
+                            .frame(width: 6, height: 6)
+                            .contentShape(Rectangle())
+                            .onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { page = i } }
+                    }
+                }
+            }
+            GeometryReader { geo in
+                let w = geo.size.width
+                HStack(spacing: 0) {
+                    costPage.frame(width: w)
+                    projectChart.frame(width: w)
+                    SpeedView().frame(width: w)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .offset(x: -CGFloat(page) * w + dragX)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { v in
+                            var dx = v.translation.width
+                            if (page == 0 && dx > 0) || (page == pageCount - 1 && dx < 0) { dx *= 0.35 }
+                            dragX = dx
+                        }
+                        .onEnded { v in
+                            let threshold = w * 0.18
+                            var ni = page
+                            if v.translation.width < -threshold { ni = min(pageCount - 1, page + 1) }
+                            else if v.translation.width > threshold { ni = max(0, page - 1) }
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { page = ni; dragX = 0 }
+                        }
+                )
+            }
+            .clipped()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // Page 1 — daily cost chart with the moving-average trend line.
+    private var costPage: some View {
         let total = data.reduce(0) { $0 + $1.cost }
         let avgDay = data.isEmpty ? 0 : total / Double(data.count)
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionLabel(text: state.trendsRange30 ? L.t("30-Day Est. API Cost") : L.t("Weekly Est. API Cost"))
                 Spacer()
@@ -405,10 +455,7 @@ struct TrendsView: View {
                     Text("· \(state.currency.format(avgDay))/d").font(.system(size: 10)).foregroundStyle(Theme.muted)
                 }
             }
-            // Both charts stretch to fill the popover's height, split evenly.
             BarChart(data: data, todayKey: todayKey, currency: state.currency)
-                .frame(maxHeight: .infinity)
-            projectChart
                 .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -477,6 +524,7 @@ struct TrendsView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 

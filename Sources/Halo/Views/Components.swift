@@ -116,6 +116,42 @@ struct GroupedRows<Content: View>: View {
     }
 }
 
+// ── Summary card (dot · label · optional detail · value) ───────────────────────
+
+// Compact summary shown under the Trends charts (cost / projects / speed):
+// a small card of coloured-dot rows.
+struct MetricSummary: View {
+    struct Item { let color: Color; let label: String; var detail: String? = nil; let value: String }
+    let items: [Item]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { i in
+                let it = items[i]
+                HStack(spacing: 9) {
+                    Circle().fill(it.color).frame(width: 7, height: 7)
+                    Text(it.label).font(.system(size: 12.5)).foregroundStyle(Theme.text)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    if let d = it.detail {
+                        Text(d).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    Text(it.value).font(.system(size: 13, weight: .semibold, design: .serif))
+                        .foregroundStyle(it.color).frame(minWidth: 52, alignment: .trailing)
+                }
+                .padding(.vertical, 8).padding(.horizontal, 11)
+                if i < items.count - 1 {
+                    Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, 11)
+                }
+            }
+        }
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border, lineWidth: 1))
+    }
+}
+
 // ── Connect / signed-out card (no spinner when signed out) ─────────────────────
 
 struct ConnectCard: View {

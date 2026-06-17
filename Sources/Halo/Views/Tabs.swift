@@ -253,33 +253,20 @@ struct SpeedView: View {
     private func summary(_ hs: [HourLatency]) -> some View {
         // Prefer hours with enough samples to be trustworthy.
         let pool = hs.filter { $0.count >= 3 }.isEmpty ? hs : hs.filter { $0.count >= 3 }
-        let fastest = pool.min { $0.median < $1.median }
-        let slowest = pool.max { $0.median < $1.median }
-        let now = hs.first { $0.hour == nowHour }
-        return VStack(spacing: 0) {
-            if let f = fastest { row(Theme.ringLow, L.t("Fastest"), f); divider() }
-            if let s = slowest { row(Theme.ringHigh, L.t("Slowest"), s); if now != nil { divider() } }
-            if let n = now { row(Theme.accent, L.t("Now"), n) }
+        var items: [MetricSummary.Item] = []
+        if let f = pool.min(by: { $0.median < $1.median }) {
+            items.append(.init(color: Theme.ringLow, label: L.t("Fastest"),
+                               detail: String(format: "%02dh", f.hour), value: Format.duration(f.median)))
         }
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border, lineWidth: 1))
-    }
-
-    private func divider() -> some View {
-        Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, 11)
-    }
-
-    private func row(_ color: Color, _ label: String, _ h: HourLatency) -> some View {
-        HStack(spacing: 9) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(label).font(.system(size: 12.5)).foregroundStyle(Theme.text)
-            Spacer(minLength: 8)
-            Text(String(format: "%02dh", h.hour)).font(.system(size: 11)).foregroundStyle(Theme.muted)
-            Text(Format.duration(h.median)).font(.system(size: 13, weight: .semibold, design: .serif))
-                .foregroundStyle(color).frame(width: 56, alignment: .trailing)
+        if let s = pool.max(by: { $0.median < $1.median }) {
+            items.append(.init(color: Theme.ringHigh, label: L.t("Slowest"),
+                               detail: String(format: "%02dh", s.hour), value: Format.duration(s.median)))
         }
-        .padding(.vertical, 9).padding(.horizontal, 11)
+        if let n = hs.first(where: { $0.hour == nowHour }) {
+            items.append(.init(color: Theme.accent, label: L.t("Now"),
+                               detail: String(format: "%02dh", n.hour), value: Format.duration(n.median)))
+        }
+        return MetricSummary(items: items)
     }
 }
 
@@ -465,23 +452,31 @@ struct TrendsView: View {
 
     // Page 1 — daily cost chart with the moving-average trend line.
     private var costPage: some View {
-        let total = data.reduce(0) { $0 + $1.cost }
-        let avgDay = data.isEmpty ? 0 : total / Double(data.count)
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: state.trendsRange30 ? L.t("30-Day Est. API Cost") : L.t("Weekly Est. API Cost"))
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Text(L.t("Total")).font(.system(size: 11)).foregroundStyle(Theme.muted)
-                legend(L.t("3-day trend"))
+                SectionLabel(text: state.trendsRange30 ? L.t("30-Day Est. API Cost") : L.t("Weekly Est. API Cost"))
                 Spacer()
-                Text(state.currency.format(total)).font(.serifNumber(15)).foregroundStyle(Theme.accent)
-                if avgDay > 0 {
-                    Text("· \(state.currency.format(avgDay))/d").font(.system(size: 10)).foregroundStyle(Theme.muted)
-                }
+                legend(L.t("3-day trend"))
             }
             BarChart(data: data, todayKey: todayKey, currency: state.currency)
                 .frame(maxHeight: .infinity)
+            costSummary
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var costSummary: some View {
+        let total = data.reduce(0) { $0 + $1.cost }
+        let avgDay = data.isEmpty ? 0 : total / Double(data.count)
+        let peak = data.max { $0.cost < $1.cost }
+        var items: [MetricSummary.Item] = [
+            .init(color: Theme.accent, label: L.t("Total"), value: state.currency.format(total)),
+            .init(color: Theme.accent, label: L.t("Daily average"), value: state.currency.format(avgDay)),
+        ]
+        if let p = peak, p.cost > 0 {
+            items.append(.init(color: Theme.ringHigh, label: L.t("Peak day"), detail: p.day, value: state.currency.format(p.cost)))
+        }
+        return MetricSummary(items: items)
     }
 
     // Small inline legend: a coloured line swatch + dot, then a label.
@@ -545,9 +540,24 @@ struct TrendsView: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
+                projectSummary(byProject: byProject, top: items.first, periodTotal: periodTotal)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func projectSummary(byProject: [String: ModelUse], top: (key: String, value: ModelUse)?, periodTotal: Int) -> some View {
+        let totalTokens = byProject.values.reduce(0) { $0 + $1.tokens }
+        let totalCost = byProject.values.reduce(0.0) { $0 + $1.cost }
+        var rows: [MetricSummary.Item] = []
+        if let top {
+            let share = Int((Double(top.value.tokens) / Double(periodTotal) * 100).rounded())
+            rows.append(.init(color: Theme.accent, label: L.t("Top project"),
+                              detail: prettyProjectName(top.key), value: "\(share)%"))
+        }
+        rows.append(.init(color: Theme.accent, label: L.t("Total"), value: Format.tokens(totalTokens)))
+        rows.append(.init(color: Theme.muted, label: L.t("Est. API cost"), value: state.currency.format(totalCost)))
+        return MetricSummary(items: rows)
     }
 }
 

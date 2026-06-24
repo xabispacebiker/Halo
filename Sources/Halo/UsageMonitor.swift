@@ -70,6 +70,14 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
     // MARK: Lifecycle
 
     func start() {
+        // Coming back from sleep, the hidden view is often stale/blank — reload it.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.hasSession else { return }
+                self.log("wake: reloading hidden"); self.reloadHidden()
+            }
+        }
         refreshSession { [weak self] signedIn in
             guard let self else { return }
             if signedIn {
@@ -105,9 +113,16 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         }
     }
 
-    private func loadHiddenThenPoll() {
+    private var lastHiddenLoad = Date.distantPast
+
+    private func reloadHidden() {
         hiddenReady = false
+        lastHiddenLoad = Date()
         hiddenWeb.load(URLRequest(url: homeURL))
+    }
+
+    private func loadHiddenThenPoll() {
+        reloadHidden()
         startPolling()
     }
 
@@ -142,13 +157,22 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
     """
 
     private func pollUsage() {
-        guard hiddenReady else { return }
+        guard hiddenReady else {
+            // Stuck not-ready well past a normal load → the load stalled or the
+            // web content process died. Reload so we don't sit on "Loading…".
+            if Date().timeIntervalSince(lastHiddenLoad) > 20 {
+                log("poll: hidden not ready 20s+ — reloading"); reloadHidden()
+            }
+            return
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let value = try? await self.hiddenWeb.callAsyncJavaScript(
                 Self.fetchJS, arguments: ["org": self.orgId ?? ""], in: nil, contentWorld: .page)
             guard let text = value as? String, let data = text.data(using: .utf8),
                   let resp = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                // JS didn't run — usually a dead/blank web content process. Reload.
+                self.log("poll: JS failed — reloading hidden"); self.reloadHidden()
                 return
             }
             if resp["auth"] != nil { self.log("poll: auth expired"); self.handleAuthExpired(); return }
@@ -276,5 +300,28 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 self.pollUsage()
             }
         }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in self.handleHiddenLoadFailure(webView, error) }
+    }
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in self.handleHiddenLoadFailure(webView, error) }
+    }
+    // The system can kill the web content process after a long time / sleep /
+    // memory pressure, leaving the hidden view blank and polls failing forever.
+    nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Task { @MainActor in
+            guard webView == self.hiddenWeb else { return }
+            self.log("hidden webview process terminated — reloading")
+            self.reloadHidden()
+        }
+    }
+
+    private func handleHiddenLoadFailure(_ webView: WKWebView, _ error: Error) {
+        guard webView == hiddenWeb else { return }
+        hiddenReady = false
+        log("hidden webview load failed: \(error.localizedDescription) — retry in 5s")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.reloadHidden() }
     }
 }

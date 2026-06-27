@@ -70,7 +70,7 @@ Anthropic, PBC.
 
 ## License
 
-[GPL‑3.0‑or‑later](LICENSE) © 2026 xabispacebiker
+[GPL‑3.0‑or‑later](LICENSE) © 2026 Xabi Spacebiker
 
 This program is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software

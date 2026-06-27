@@ -1,4 +1,4 @@
-// Halo — Claude metrics for macOS.  Copyright (C) 2026 xabispacebiker.
+// Halo — Claude metrics for macOS.  Copyright (C) 2026 Xabi Spacebiker.
 // Licensed under the GNU General Public License v3 or later. This program comes
 // with ABSOLUTELY NO WARRANTY. See <https://www.gnu.org/licenses/> for details.
 

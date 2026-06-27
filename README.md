@@ -11,6 +11,24 @@ Halo is a native macOS menu‑bar app that shows your **Claude usage at a glance
 
 Built in **SwiftUI + AppKit**. Tiny (~1.5 MB), no Electron.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/usage.png"     alt="Usage — 5h / 7-day limits"        width="270">
+  <img src="docs/screenshots/trends.png"    alt="Trends — daily cost with trend"   width="270">
+  <img src="docs/screenshots/speed.png"     alt="Speed — response time by hour"    width="270">
+</p>
+<p align="center">
+  <img src="docs/screenshots/code.png"      alt="Code — today & this week"         width="270">
+  <img src="docs/screenshots/spotlight.png" alt="Spotlight"                        width="270">
+  <img src="docs/screenshots/api.png"       alt="Developer-API mode — cost + tokens" width="270">
+</p>
+
+<p align="center"><sub>Live menu-bar gauge — inner ring = 5-hour session, outer ring = 7-day weekly.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/menubar.png"   alt="Menu-bar gauge"                   width="380">
+</p>
+
 ## Features
 
 - **Live menu‑bar gauge** — inner ring = 5‑hour session %, outer ring = 7‑day

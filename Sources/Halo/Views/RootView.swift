@@ -57,6 +57,13 @@ struct RootView: View {
 
     private var settingsMenu: some View {
         Menu {
+            Picker(L.t("Mode"), selection: Binding(
+                get: { state.usageMode },
+                set: { state.setMode($0) })) {
+                Text(L.t("Subscription")).tag(UsageMode.subscription)
+                Text(L.t("API")).tag(UsageMode.api)
+            }
+            Divider()
             Button { NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!) } label: {
                 Label(L.t("Open usage page"), systemImage: "safari")
             }
@@ -97,7 +104,7 @@ struct RootView: View {
 
     private var tabBar: some View {
         HStack(spacing: 0) {
-            ForEach(Tab.allCases) { tab in
+            ForEach(state.tabs) { tab in
                 let active = state.selectedTab == tab
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { state.selectedTab = tab }
@@ -136,6 +143,10 @@ struct RootView: View {
                 TrendsView().padding(14)
             case .spotlight:
                 SpotlightView().padding(14)
+            case .apiUsage:
+                APIUsageView(api: state.apiUsage).padding(14)
+            case .apiTrends:
+                APITrendsView(api: state.apiUsage).padding(14)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

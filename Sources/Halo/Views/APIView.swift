@@ -1,35 +1,27 @@
 import SwiftUI
 import AppKit
 
-// Developer-API usage shown under the Usage tab's "API" toggle: real $ cost and
-// token consumption from api.anthropic.com (Admin API), kept distinct from the
-// subscription 5h/7d limits.
-struct APIUsageView: View {
+// Developer-API mode (toggled from the ⋯ menu). Its own tabs — Usage (cost +
+// tokens) and Trends (cost per day) — pulling from the Anthropic Admin API,
+// fully separate from the subscription 5h/7d view.
+
+// Shared gate: shows connect / loading / unavailable, or the content once data
+// is in. Keeps both API tabs from duplicating the empty states.
+struct APIGate<Content: View>: View {
     @ObservedObject var api: APIUsageMonitor
     @EnvironmentObject var state: AppState
+    @ViewBuilder let content: (APIUsageData) -> Content
 
     var body: some View {
         if !api.hasKey || api.authFailed {
             connect
         } else if let d = api.data, d.lastUpdated != nil {
-            ScrollView { metrics(d).padding(.bottom, 2) }
+            content(d)
         } else if api.loading {
             loading
         } else {
             unavailable
         }
-    }
-
-    private var unavailable: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.faint)
-            Text(L.t("Couldn't load API usage.")).font(.system(size: 12)).foregroundStyle(Theme.muted)
-            Button { Task { await api.refresh() } } label: {
-                Text(L.t("Retry")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
-            }
-            .buttonStyle(.plain)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, 34)
     }
 
     private var connect: some View {
@@ -46,7 +38,7 @@ struct APIUsageView: View {
             }
             .buttonStyle(.plain).padding(.top, 2)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.vertical, 28)
     }
 
     private var loading: some View {
@@ -54,15 +46,38 @@ struct APIUsageView: View {
             ProgressView().controlSize(.small)
             Text(L.t("Loading API usage…")).font(.system(size: 12)).foregroundStyle(Theme.muted)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 36)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var unavailable: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.faint)
+            Text(L.t("Couldn't load API usage.")).font(.system(size: 12)).foregroundStyle(Theme.muted)
+            Button { Task { await api.refresh() } } label: {
+                Text(L.t("Retry")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// ── API · Usage ─────────────────────────────────────────────────────────────────
+struct APIUsageView: View {
+    @ObservedObject var api: APIUsageMonitor
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        APIGate(api: api) { d in
+            ScrollView { metrics(d).padding(.bottom, 2) }
+        }
     }
 
     private func metrics(_ d: APIUsageData) -> some View {
         let c = state.currency
         let top = Array(d.byModel.filter { $0.value.tokens > 0 || $0.value.costUSD > 0 }
-            .sorted { $0.value.costUSD > $1.value.costUSD }.prefix(4))
+            .sorted { $0.value.costUSD > $1.value.costUSD }.prefix(5))
         return VStack(alignment: .leading, spacing: 10) {
-            // Hero: real $ cost over the window.
             VStack(spacing: 3) {
                 Text(L.t("Total cost").uppercased()).font(.system(size: 10, weight: .bold)).tracking(0.8).foregroundStyle(Theme.muted)
                 Text(c.format(d.totalCostUSD)).font(.serifNumber(34, weight: .bold)).foregroundStyle(Theme.accent)
@@ -70,7 +85,6 @@ struct APIUsageView: View {
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12).claudeCard()
 
-            // Token breakdown.
             HStack(spacing: 8) {
                 tokenCell(L.t("Input"), d.inputTokens)
                 tokenCell(L.t("Output"), d.outputTokens)
@@ -116,7 +130,58 @@ struct APIUsageView: View {
     }
 }
 
-// Admin API key entry — its own window (opened from the connect card or the menu).
+// ── API · Trends ────────────────────────────────────────────────────────────────
+struct APITrendsView: View {
+    @ObservedObject var api: APIUsageMonitor
+    @EnvironmentObject var state: AppState
+
+    private var todayKey: String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC")
+        return f.string(from: Date())
+    }
+
+    var body: some View {
+        APIGate(api: api) { d in chart(d) }
+    }
+
+    private func chart(_ d: APIUsageData) -> some View {
+        let c = state.currency
+        let pts = d.byDay.map { TrendPoint(day: $0.label, date: $0.date, tokens: $0.tokens, cost: $0.costUSD) }
+        let total = d.totalCostUSD
+        let avg = d.byDay.isEmpty ? 0 : total / Double(d.byDay.count)
+        let peak = d.byDay.max { $0.costUSD < $1.costUSD }
+        var items: [MetricSummary.Item] = [
+            .init(color: Theme.accent, label: L.t("Total cost"), value: c.format(total)),
+            .init(color: Theme.accent, label: L.t("Daily average"), value: c.format(avg)),
+        ]
+        if let p = peak, p.costUSD > 0 {
+            items.append(.init(color: Theme.ringHigh, label: L.t("Peak day"), detail: p.label, value: c.format(p.costUSD)))
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel(text: L.t("Cost · last 30 days"))
+                Spacer()
+                legend(L.t("3-day trend"))
+            }
+            BarChart(data: pts, todayKey: todayKey, currency: c)
+                .frame(maxHeight: .infinity)
+            MetricSummary(items: items)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func legend(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            ZStack {
+                Capsule().fill(Theme.trendLine).frame(width: 13, height: 2)
+                Circle().fill(Theme.trendLine).frame(width: 4, height: 4)
+            }.frame(width: 13)
+            Text(text).font(.system(size: 9)).foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+// ── Admin API key entry window ──────────────────────────────────────────────────
 struct APIKeyView: View {
     @ObservedObject var api: APIUsageMonitor
     @State private var key = ""

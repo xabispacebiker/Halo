@@ -27,23 +27,6 @@ struct UsageView: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
-        VStack(spacing: 10) {
-            // Subscription (5h/7d limits) vs developer API (tokens + real $ cost).
-            Picker("", selection: $state.usageMode) {
-                Text(L.t("Subscription")).tag(UsageMode.subscription)
-                Text(L.t("API")).tag(UsageMode.api)
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
-
-            if state.usageMode == .subscription {
-                subscription
-            } else {
-                APIUsageView(api: state.apiUsage)
-            }
-        }
-    }
-
-    @ViewBuilder private var subscription: some View {
         // Wait for BOTH the account usage and the first local stats scan before
         // revealing any card, then show them all at once. Otherwise the 5h/7d
         // cards appear first and "weekly by model" shoves them upward when its

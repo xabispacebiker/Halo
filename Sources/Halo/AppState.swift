@@ -3,13 +3,14 @@ import AppKit
 import UserNotifications
 
 enum Tab: String, CaseIterable, Identifiable {
-    case usage, code, trends, spotlight
+    case usage, code, trends, spotlight   // subscription mode
+    case apiUsage, apiTrends              // developer-API mode
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .usage: return "Usage"
+        case .usage, .apiUsage: return "Usage"
         case .code: return "Code"
-        case .trends: return "Trends"
+        case .trends, .apiTrends: return "Trends"
         case .spotlight: return "Spotlight"
         }
     }
@@ -75,6 +76,17 @@ final class AppState: ObservableObject {
     func setShowBarPercent(_ v: Bool) {
         showBarPercent = v
         UserDefaults.standard.set(v, forKey: Self.showPercentKey)
+    }
+
+    // Tabs depend on the mode — each mode only shows the tabs that make sense.
+    var tabs: [Tab] {
+        usageMode == .subscription ? [.usage, .code, .trends, .spotlight] : [.apiUsage, .apiTrends]
+    }
+
+    func setMode(_ m: UsageMode) {
+        guard m != usageMode else { return }
+        usageMode = m
+        selectedTab = tabs.first ?? .usage
     }
 
     func start() {

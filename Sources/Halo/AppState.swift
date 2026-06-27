@@ -15,6 +15,8 @@ enum Tab: String, CaseIterable, Identifiable {
     }
 }
 
+enum UsageMode: String { case subscription, api }
+
 struct Currency: Equatable {
     var code: String       // ISO 4217, e.g. "EUR"
     var rate: Double       // units of `code` per 1 USD (from FXRates)
@@ -47,8 +49,10 @@ final class AppState: ObservableObject {
     @Published var currency: Currency
     @Published var trendsRange30 = false
     @Published var showBarPercent: Bool   // show the "s·w" number next to the bar gauge
+    @Published var usageMode: UsageMode = .subscription   // Usage tab: 5h/7d vs developer API
 
     let usage = UsageMonitor()
+    let apiUsage = APIUsageMonitor()      // developer-API usage + cost (Admin API)
     let rules = RulesStore()
 
     private let engine = StatsEngine()
@@ -56,6 +60,7 @@ final class AppState: ObservableObject {
     private var statsTimer: Timer?
     private let notifier = NotificationEngine()
     private var settingsWindow: NSWindow?
+    private var apiKeyWindow: NSWindow?
 
     private static let currencyKey = "currencyOverride"   // absent = follow system
     private static let showPercentKey = "showBarPercent"
@@ -82,6 +87,7 @@ final class AppState: ObservableObject {
         }
         usage.onUsage = { [weak self] _ in self?.evaluateRules() }
         usage.start()
+        apiUsage.start()
     }
 
     // nil = follow the system currency; otherwise force an ISO code.
@@ -143,5 +149,23 @@ final class AppState: ObservableObject {
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow = win
+    }
+
+    // MARK: Admin API key window
+
+    func openAPIKey() {
+        if let w = apiKeyWindow {
+            w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return
+        }
+        let host = NSHostingController(rootView: APIKeyView(api: apiUsage).environmentObject(self))
+        let win = NSWindow(contentViewController: host)
+        win.title = "Halo — API key"
+        win.styleMask = [.titled, .closable]
+        win.setContentSize(NSSize(width: 460, height: 320))
+        win.isReleasedWhenClosed = false
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        apiKeyWindow = win
     }
 }

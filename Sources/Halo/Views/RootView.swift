@@ -80,6 +80,7 @@ struct RootView: View {
                 set: { LaunchAtLogin.isEnabled = $0 }))
             Divider()
             Button(L.t("Notifications…")) { state.openSettings() }
+            Button(L.t("Developer API key…")) { state.openAPIKey() }
             Divider()
             Button(L.t("Quit Halo")) { NSApp.terminate(nil) }
         } label: {

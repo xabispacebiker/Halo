@@ -13,20 +13,28 @@ Built in **SwiftUI + AppKit**. Tiny (~1.5 MB), no Electron.
 
 ## Screenshots
 
+**Subscription** — your claude.ai limits and local Claude Code metrics:
+
 <p align="center">
-  <img src="docs/screenshots/usage.png"     alt="Usage — 5h / 7-day limits"        width="270">
-  <img src="docs/screenshots/trends.png"    alt="Trends — daily cost with trend"   width="270">
-  <img src="docs/screenshots/speed.png"     alt="Speed — response time by hour"    width="270">
+  <img src="docs/screenshots/usage.png"     alt="Usage — 5h / 7-day limits"           width="260">
+  <img src="docs/screenshots/code.png"      alt="Code — today & this week"            width="260">
+  <img src="docs/screenshots/spotlight.png" alt="Spotlight — tokens & top projects"   width="260">
 </p>
 <p align="center">
-  <img src="docs/screenshots/code.png"      alt="Code — today & this week"         width="270">
-  <img src="docs/screenshots/spotlight.png" alt="Spotlight"                        width="270">
-  <img src="docs/screenshots/api.png"       alt="Developer-API mode — cost + tokens" width="270">
+  <img src="docs/screenshots/trends.png"    alt="Trends — daily cost with trend line" width="260">
+  <img src="docs/screenshots/speed.png"     alt="Speed — response time by hour"       width="260">
+</p>
+
+**Developer-API mode** — real $ cost and tokens from the Anthropic Admin API:
+
+<p align="center">
+  <img src="docs/screenshots/api.png"        alt="API — cost, tokens, by model" width="260">
+  <img src="docs/screenshots/api-trends.png" alt="API — cost per day"           width="260">
 </p>
 
 <p align="center"><sub>Live menu-bar gauge — inner ring = 5-hour session, outer ring = 7-day weekly.</sub></p>
 <p align="center">
-  <img src="docs/screenshots/menubar.png"   alt="Menu-bar gauge"                   width="380">
+  <img src="docs/screenshots/menubar.png"   alt="Menu-bar gauge"                   width="360">
 </p>
 
 ## Features

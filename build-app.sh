@@ -60,6 +60,10 @@ echo "▸ Signing (ad-hoc)…"
 SIGNED="${TMPDIR:-/tmp}/${APP_NAME}-signed.app"
 rm -rf "$SIGNED"
 ditto --noextattr --noqtn "$OUT" "$SIGNED"
+# Belt-and-suspenders: $SIGNED is outside the file provider, so `xattr -cr`
+# actually sticks here (unlike dist/). Guarantees no Finder-info / resource-fork
+# detritus survives to codesign, which rejects it hard ("…detritus not allowed").
+xattr -cr "$SIGNED" 2>/dev/null || true
 codesign --force --deep --sign - "$SIGNED" >/dev/null
 codesign --verify --verbose=1 "$SIGNED" 2>&1 | tail -1
 

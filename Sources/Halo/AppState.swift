@@ -44,6 +44,18 @@ struct Currency: Equatable {
         return f.string(from: NSNumber(value: usd * rate))
             ?? symbol + String(format: "%.\(decimals)f", usd * rate)
     }
+
+    // Format a value already expressed in this currency (no USD→rate step).
+    // Used for axis ticks computed directly in display units.
+    func formatShown(_ shown: Double, decimals: Int = 2) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.currencyCode = code
+        f.maximumFractionDigits = decimals
+        f.minimumFractionDigits = decimals
+        return f.string(from: NSNumber(value: shown))
+            ?? symbol + String(format: "%.\(decimals)f", shown)
+    }
 }
 
 @MainActor

@@ -199,7 +199,10 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             self.hasSession = true
             self.lastUpdated = Date()
             self.onUsage?(parsed)
-            self.log("poll OK: 5h=\(parsed.fiveHour?.utilization.map(String.init) ?? "—")% 7d=\(parsed.sevenDay?.utilization.map(String.init) ?? "—")%")
+            let models = parsed.weeklyByModel
+                .map { "\($0.key)=\($0.value.utilization.map(String.init) ?? "?")%" }
+                .sorted().joined(separator: " ")
+            self.log("poll OK: 5h=\(parsed.fiveHour?.utilization.map(String.init) ?? "—")% 7d=\(parsed.sevenDay?.utilization.map(String.init) ?? "—")% | models: \(models.isEmpty ? "none" : models)")
         }
     }
 
@@ -234,9 +237,17 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 limit: limit.map { String(format: "€%.2f", $0) }
             )
         }
+        // Capture every per-model weekly bucket the account exposes, keyed by the
+        // suffix after "seven_day_" (opus, sonnet, fable, or a codename like
+        // "omelette"). Skip non-model surfaces. Buckets are often null until you
+        // approach a limit; `bucket()` drops those. This picks up new models
+        // automatically, under whatever key the API uses.
+        let surfaceKeys: Set<String> = ["cowork", "oauth_apps"]
         var weeklyByModel: [String: UsageBucket] = [:]
-        for m in ["opus", "sonnet", "haiku", "fable"] {
-            if let b = bucket("seven_day_\(m)") { weeklyByModel[m] = b }
+        for key in json.keys where key.hasPrefix("seven_day_") {
+            let name = String(key.dropFirst("seven_day_".count))
+            guard !name.isEmpty, !surfaceKeys.contains(name), let b = bucket(key) else { continue }
+            weeklyByModel[name] = b
         }
         return UsageData(fiveHour: fh, sevenDay: sd, extra: extra, weeklyByModel: weeklyByModel)
     }

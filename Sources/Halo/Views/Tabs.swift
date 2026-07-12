@@ -39,7 +39,7 @@ struct UsageView: View {
             VStack(spacing: 10) {
                 if let fh = u.fiveHour { UsageCard(title: L.t("Session · 5-Hour"), bucket: fh) }
                 if let sd = u.sevenDay { UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd) }
-                if !state.code.weekByModel.isEmpty {
+                if !state.code.weekByModel.isEmpty || !u.weeklyByModel.isEmpty {
                     WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel, currency: state.currency)
                 }
                 if let ex = u.extra { ExtraUsageCard(extra: ex) }
@@ -154,11 +154,17 @@ struct WeeklyByModelCard: View {
     let local: [String: ModelUse]           // local tokens/cost per model this week
     let currency: Currency
 
-    // All models you've used this week, busiest first.
+    // Models to show: those used this week in Claude Code (busiest first), plus
+    // any the account reports a weekly-limit % for but that you haven't touched
+    // in Code (e.g. used only on claude.ai — Fable, etc.).
     private var names: [String] {
-        local.filter { $0.value.tokens > 0 }
-             .sorted { $0.value.tokens > $1.value.tokens }
-             .map(\.key)
+        let used = local.filter { $0.value.tokens > 0 }
+                        .sorted { $0.value.tokens > $1.value.tokens }
+                        .map(\.key)
+        let accountOnly = accountPct.keys
+            .filter { !used.contains($0) && accountPct[$0]?.utilization != nil }
+            .sorted { (accountPct[$0]?.utilization ?? 0) > (accountPct[$1]?.utilization ?? 0) }
+        return used + accountOnly
     }
 
     var body: some View {
@@ -168,13 +174,21 @@ struct WeeklyByModelCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
-                    if let pct {
+                    if use.tokens > 0, let pct {
                         Text(L.t("%d%% limit", pct)).font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.ringColor(Double(pct)))
                     }
                 }
-                Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
-                Text(L.t("%@ est. this week", currency.format(use.cost))).font(.system(size: 10)).foregroundStyle(Theme.muted)
+                if use.tokens > 0 {
+                    Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)
+                    Text(L.t("%@ est. this week", currency.format(use.cost))).font(.system(size: 10)).foregroundStyle(Theme.muted)
+                } else if let pct {
+                    // Account-only (no local Code tokens): lead with the weekly %.
+                    Text("\(pct)%").font(.serifNumber(22)).foregroundStyle(Theme.ringColor(Double(pct)))
+                    Text(L.t("of weekly limit")).font(.system(size: 10)).foregroundStyle(Theme.muted)
+                } else {
+                    Text("—").font(.serifNumber(22)).foregroundStyle(Theme.faint)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -604,8 +618,20 @@ struct BarChart: View {
 
     var body: some View {
         let costs = data.map(\.cost)
-        let maxCost = max(costs.max() ?? 0, 0.0001)
+        let rawMax = costs.max() ?? 0
+        let hasData = costs.contains(where: { $0 > 0 })
         let showLabels = data.count <= 7
+        let barSpacing: CGFloat = data.count > 10 ? 2 : 5
+        // "Nice" value axis in the DISPLAY currency: round ticks (1·2·5 × 10ⁿ) and
+        // a ceiling ≥ the peak, so labels read as 2 € / 4 € / 6 € instead of the
+        // raw peak and its half. Bars + trend line scale to this ceiling.
+        let rate = max(currency.rate, 0.000001)
+        let shownMax = rawMax * rate
+        let step = Self.niceStep(shownMax, maxTicks: 4)               // display units
+        let ceilShown = max(step, (shownMax / step).rounded(.up) * step)
+        let ceilUSD = ceilShown / rate                               // back to USD for heights
+        let ticks = stride(from: step, through: ceilShown + step * 0.001, by: step).map { $0 }
+        let axisDec = step >= 1 ? 0 : (step >= 0.1 ? 1 : 2)
         // Centered 3-point moving average → a smooth trend line over the bars.
         let trend: [Double] = costs.indices.map { i in
             let lo = max(0, i - 1), hi = min(costs.count - 1, i + 1)
@@ -615,11 +641,20 @@ struct BarChart: View {
         VStack(spacing: 5) {
             GeometryReader { geo in
                 ZStack(alignment: .topLeading) {
-                    HStack(alignment: .bottom, spacing: data.count > 10 ? 2 : 5) {
+                    // Value scale (behind the bars): faint gridlines at each round
+                    // tick so bar heights read as amounts, not just shapes.
+                    if hasData {
+                        ForEach(ticks, id: \.self) { t in
+                            Rectangle().fill(Theme.hairline)
+                                .frame(height: 1).frame(maxWidth: .infinity)
+                                .offset(y: geo.size.height * (1 - CGFloat(t / ceilShown)))
+                        }
+                    }
+                    HStack(alignment: .bottom, spacing: barSpacing) {
                         ForEach(data) { p in
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .fill(p.date == todayKey ? Theme.accent : Theme.accentSoft)
-                                .frame(height: p.cost > 0 ? max(3, geo.size.height * CGFloat(p.cost / maxCost)) : 2)
+                                .frame(height: p.cost > 0 ? max(3, geo.size.height * CGFloat(p.cost / ceilUSD)) : 2)
                                 .frame(maxWidth: .infinity)
                                 .help(currency.format(p.cost, decimals: 2))
                         }
@@ -628,8 +663,19 @@ struct BarChart: View {
 
                     // Moving-average trend line: varies across the period, so you
                     // see direction (ramping up / cooling off), not just a level.
-                    if costs.contains(where: { $0 > 0 }) {
-                        BarLineOverlay(values: trend.map { $0 / maxCost }, spacing: data.count > 10 ? 2 : 5)
+                    if hasData {
+                        BarLineOverlay(values: trend.map { $0 / ceilUSD }, spacing: barSpacing)
+                    }
+                    // Tick labels (in front, so they stay legible over the bars).
+                    if hasData {
+                        ForEach(ticks, id: \.self) { t in
+                            Text(currency.formatShown(t, decimals: axisDec))
+                                .font(.system(size: 8, weight: .medium))
+                                .foregroundStyle(Theme.muted)
+                                .padding(.horizontal, 2)
+                                .background(Theme.bg.opacity(0.7))
+                                .offset(x: 1, y: geo.size.height * (1 - CGFloat(t / ceilShown)) + 1.5)
+                        }
                     }
                 }
             }
@@ -643,6 +689,19 @@ struct BarChart: View {
                 }
             }
         }
+    }
+
+    // A round step from the 1·2·5 × 10ⁿ family so ~maxTicks gridlines span `range`.
+    // Loop-based magnitude (no pow/log10) → no extra imports.
+    private static func niceStep(_ range: Double, maxTicks: Int) -> Double {
+        guard range > 0, maxTicks > 0 else { return 1 }
+        let raw = range / Double(maxTicks)
+        var mag = 1.0
+        while mag * 10 <= raw { mag *= 10 }
+        while mag > raw { mag /= 10 }
+        let norm = raw / mag                                    // 1 ..< 10
+        let niceNorm: Double = norm <= 1 ? 1 : (norm <= 2 ? 2 : (norm <= 5 ? 5 : 10))
+        return niceNorm * mag
     }
 }
 

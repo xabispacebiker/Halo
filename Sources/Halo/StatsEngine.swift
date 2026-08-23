@@ -62,11 +62,14 @@ struct CodeStats: Equatable {
 enum Pricing {
     static let table: [(String, input: Double, output: Double)] = [
         ("claude-fable-5",    10.00, 50.00),
+        ("claude-mythos-5",   10.00, 50.00),
+        ("claude-opus-5",      5.00, 25.00),
         ("claude-opus-4-8",    5.00, 25.00),
         ("claude-opus-4-7",    5.00, 25.00),
         ("claude-opus-4-6",    5.00, 25.00),
         ("claude-opus-4-5",    5.00, 25.00),
         ("claude-opus-4",      5.00, 25.00),
+        ("claude-sonnet-5",    3.00, 15.00),
         ("claude-sonnet-4-6",  3.00, 15.00),
         ("claude-sonnet-4-5",  3.00, 15.00),
         ("claude-sonnet-4",    3.00, 15.00),
@@ -76,20 +79,28 @@ enum Pricing {
 
     static func price(_ model: String) -> (input: Double, output: Double) {
         for row in table where model.hasPrefix(row.0) { return (row.input, row.output) }
-        return (3.00, 15.00) // sensible default (Sonnet)
+        // Unknown id (a model newer than this table): price by family rather than
+        // silently billing a flagship at Sonnet rates.
+        if model.contains("fable") || model.contains("mythos") { return (10.00, 50.00) }
+        if model.contains("opus")  { return (5.00, 25.00) }
+        if model.contains("haiku") { return (1.00,  5.00) }
+        return (3.00, 15.00)
     }
 
     static func cost(model: String, usage: Usage) -> Double {
         let p = price(model)
-        // Cache writes bill at 1.25x input, cache reads at 0.1x.
+        // Cache writes: 1.25x input for the 5-minute TTL, 2x for the 1-hour TTL
+        // (Claude Code uses 1h almost exclusively). Cache reads: 0.1x.
         return (Double(usage.input) * p.input
-              + Double(usage.cacheWrite) * p.input * 1.25
+              + Double(usage.cacheWrite5m) * p.input * 1.25
+              + Double(usage.cacheWrite1h) * p.input * 2.0
               + Double(usage.output) * p.output
               + Double(usage.cacheRead) * p.input * 0.1) / 1_000_000
     }
 
     static func shortName(_ model: String) -> String {
         if model.contains("fable")  { return "fable" }
+        if model.contains("mythos") { return "mythos" }
         if model.contains("opus")   { return "opus" }
         if model.contains("sonnet") { return "sonnet" }
         if model.contains("haiku")  { return "haiku" }
@@ -98,7 +109,8 @@ enum Pricing {
 }
 
 struct Usage {
-    var input = 0, cacheWrite = 0, cacheRead = 0, output = 0
+    var input = 0, cacheWrite5m = 0, cacheWrite1h = 0, cacheRead = 0, output = 0
+    var cacheWrite: Int { cacheWrite5m + cacheWrite1h }
     var total: Int { input + cacheWrite + cacheRead + output }
 }
 
@@ -181,10 +193,46 @@ final class StatsEngine: @unchecked Sendable {
         return (events, samples)
     }
 
+    // One assistant JSONL line, before merging. Claude Code writes a message as
+    // one line PER CONTENT BLOCK (text, tool_use, …), all sharing message.id +
+    // requestId: the usage repeats on every chunk (output_tokens may be partial
+    // on early ones), while the Write/Edit blocks are spread across them. So
+    // "keep the first line" would drop most edits — we merge instead.
+    private struct Partial {
+        var ts: Date
+        var model: String
+        var usage: Usage
+        var lines: Int
+        var files: [String]
+        mutating func merge(_ o: Partial) {
+            usage.input        = max(usage.input,        o.usage.input)
+            usage.cacheWrite5m = max(usage.cacheWrite5m, o.usage.cacheWrite5m)
+            usage.cacheWrite1h = max(usage.cacheWrite1h, o.usage.cacheWrite1h)
+            usage.cacheRead    = max(usage.cacheRead,    o.usage.cacheRead)
+            usage.output       = max(usage.output,       o.usage.output)
+            lines += o.lines
+            for f in o.files where !files.contains(f) { files.append(f) }
+        }
+    }
+
+    // The project is the first path component under ~/.claude/projects. Not the
+    // parent folder: subagent transcripts live at <project>/<session>/subagents/…
+    // (and …/subagents/workflows/<wf>/…), which would otherwise all be credited
+    // to a "subagents" project.
+    private func projectName(for url: URL) -> String {
+        let comps = url.standardizedFileURL.pathComponents
+        let n = root.standardizedFileURL.pathComponents.count
+        if comps.count > n, Array(comps.prefix(n)) == root.standardizedFileURL.pathComponents {
+            return comps[n]
+        }
+        return url.deletingLastPathComponent().lastPathComponent
+    }
+
     private func parseFile(_ url: URL) -> (events: [Event], samples: [LatencySample]) {
         guard let data = try? Data(contentsOf: url) else { return ([], []) }
-        let project = url.deletingLastPathComponent().lastPathComponent
-        var events: [Event] = []
+        let project = projectName(for: url)
+        var partials: [(key: String?, p: Partial)] = []
+        var indexByKey: [String: Int] = [:]
         var samples: [LatencySample] = []
         var lastUserTs: Date? = nil   // for the user→assistant response-time gap
         // Split on newlines without making one huge String first.
@@ -199,18 +247,31 @@ final class StatsEngine: @unchecked Sendable {
                 if type == "user" {
                     lastUserTs = ts
                 } else if type == "assistant" {
-                    events.append(parseAssistant(obj, ts: ts, project: project))
-                    if let u = lastUserTs {
-                        let gap = ts.timeIntervalSince(u)
-                        // Drop non-positive and very long gaps (paused sessions).
-                        if gap > 0, gap < 600 {
-                            samples.append(LatencySample(ts: ts, hour: cal.component(.hour, from: ts), seconds: gap))
+                    let (key, part) = parseAssistant(obj, ts: ts)
+                    if let key, let i = indexByKey[key] {
+                        partials[i].p.merge(part)
+                    } else {
+                        if let key { indexByKey[key] = partials.count }
+                        partials.append((key, part))
+                        // Response time: the gap to the FIRST chunk of the reply.
+                        if let u = lastUserTs {
+                            let gap = ts.timeIntervalSince(u)
+                            // Drop non-positive and very long gaps (paused sessions).
+                            if gap > 0, gap < 600 {
+                                samples.append(LatencySample(ts: ts, hour: cal.component(.hour, from: ts), seconds: gap))
+                            }
+                            lastUserTs = nil
                         }
-                        lastUserTs = nil
                     }
                 }
             }
             start = end < data.endIndex ? data.index(after: end) : data.endIndex
+        }
+        let events = partials.map { entry -> Event in
+            let p = entry.p
+            return Event(ts: p.ts, dayKey: dayKey(p.ts), model: p.model,
+                         tokens: p.usage.total, cost: Pricing.cost(model: p.model, usage: p.usage),
+                         lines: p.lines, files: p.files, dedupKey: entry.key, project: project)
         }
         return (events, samples)
     }
@@ -242,15 +303,25 @@ final class StatsEngine: @unchecked Sendable {
         Self.isoFormatter.date(from: s) ?? Self.isoFormatterNoFrac.date(from: s)
     }
 
-    private func parseAssistant(_ obj: [String: Any], ts: Date, project: String) -> Event {
+    private func parseAssistant(_ obj: [String: Any], ts: Date) -> (key: String?, partial: Partial) {
         let message = obj["message"] as? [String: Any] ?? [:]
         let model = message["model"] as? String ?? ""
         let u = message["usage"] as? [String: Any] ?? [:]
         var usage = Usage()
-        usage.input      = (u["input_tokens"] as? Int) ?? 0
-        usage.cacheWrite = (u["cache_creation_input_tokens"] as? Int) ?? 0
-        usage.cacheRead  = (u["cache_read_input_tokens"] as? Int) ?? 0
-        usage.output     = (u["output_tokens"] as? Int) ?? 0
+        usage.input     = (u["input_tokens"] as? Int) ?? 0
+        usage.cacheRead = (u["cache_read_input_tokens"] as? Int) ?? 0
+        usage.output    = (u["output_tokens"] as? Int) ?? 0
+        // Cache writes by TTL (they bill differently). Older logs only carry the
+        // total; treat that as the 5-minute tier.
+        let cacheTotal = (u["cache_creation_input_tokens"] as? Int) ?? 0
+        if let cc = u["cache_creation"] as? [String: Any] {
+            usage.cacheWrite1h = (cc["ephemeral_1h_input_tokens"] as? Int) ?? 0
+            usage.cacheWrite5m = (cc["ephemeral_5m_input_tokens"] as? Int) ?? 0
+            // Breakdown missing/short of the total → bill the remainder as 5m.
+            usage.cacheWrite5m += max(0, cacheTotal - usage.cacheWrite1h - usage.cacheWrite5m)
+        } else {
+            usage.cacheWrite5m = cacheTotal
+        }
 
         var lines = 0
         var files: [String] = []
@@ -274,9 +345,7 @@ final class StatsEngine: @unchecked Sendable {
             dedup = mid + ":" + rid
         }
 
-        return Event(ts: ts, dayKey: dayKey(ts), model: model,
-                     tokens: usage.total, cost: Pricing.cost(model: model, usage: usage),
-                     lines: lines, files: files, dedupKey: dedup, project: project)
+        return (dedup, Partial(ts: ts, model: model, usage: usage, lines: lines, files: files))
     }
 
     // MARK: Aggregation
@@ -323,8 +392,8 @@ final class StatsEngine: @unchecked Sendable {
                 weekByProject[ev.project, default: ModelUse()].tokens += ev.tokens
                 weekByProject[ev.project, default: ModelUse()].cost += ev.cost
             }
+            activeDays.insert(ev.dayKey)   // all history: the streak isn't capped at 30 days
             if now.timeIntervalSince(ev.ts) <= dayWindow {
-                activeDays.insert(ev.dayKey)
                 var d = byDay[ev.dayKey] ?? (0, 0)
                 d.tokens += ev.tokens; d.cost += ev.cost
                 byDay[ev.dayKey] = d

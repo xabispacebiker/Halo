@@ -84,7 +84,7 @@ struct APIUsageView: View {
         return VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 3) {
                 Text(L.t("Total cost").uppercased()).font(.system(size: 10, weight: .bold)).tracking(0.8).foregroundStyle(Theme.muted)
-                Text(c.format(d.totalCostUSD)).font(.serifNumber(34, weight: .bold)).foregroundStyle(Theme.accent)
+                Text(c.format(d.totalCostUSD, dashIfZero: false)).font(.serifNumber(34, weight: .bold)).foregroundStyle(Theme.accent)
                 Text(L.t("Last 30 days")).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.faint)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12).claudeCard()
@@ -107,7 +107,7 @@ struct APIUsageView: View {
                                 .lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 8)
                             Text(Format.tokens(item.value.tokens)).font(.system(size: 10)).foregroundStyle(Theme.muted)
-                            Text(c.format(item.value.costUSD)).font(.system(size: 12.5, weight: .semibold, design: .serif))
+                            Text(c.format(item.value.costUSD, dashIfZero: false)).font(.system(size: 12.5, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.accent).frame(width: 66, alignment: .trailing)
                         }
                         .padding(.vertical, 7).padding(.horizontal, 11)
@@ -155,8 +155,8 @@ struct APITrendsView: View {
         let avg = d.byDay.isEmpty ? 0 : total / Double(d.byDay.count)
         let peak = d.byDay.max { $0.costUSD < $1.costUSD }
         var items: [MetricSummary.Item] = [
-            .init(color: Theme.accent, label: L.t("Total cost"), value: c.format(total)),
-            .init(color: Theme.accent, label: L.t("Daily average"), value: c.format(avg)),
+            .init(color: Theme.accent, label: L.t("Total cost"), value: c.format(total, dashIfZero: false)),
+            .init(color: Theme.accent, label: L.t("Daily average"), value: c.format(avg, dashIfZero: false)),
         ]
         if let p = peak, p.costUSD > 0 {
             items.append(.init(color: Theme.ringHigh, label: L.t("Peak day"), detail: p.label, value: c.format(p.costUSD)))

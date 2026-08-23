@@ -13,11 +13,13 @@ struct UsageBucket: Equatable {
     var resetsAt: String?
 }
 
+// Pay-as-you-go "extra usage" beyond the plan. Amounts are kept in USD (the
+// API bills in cents) and formatted by the view in the user's currency.
 struct ExtraUsage: Equatable {
-    var spent: String?
+    var spentUSD: Double
+    var limitUSD: Double?
     var utilization: Int?
     var resetsAt: String?
-    var limit: String?
 }
 
 struct UsageData: Equatable {
@@ -228,13 +230,14 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
 
         var extra: ExtraUsage?
         if let e = json["extra_usage"] as? [String: Any], (e["is_enabled"] as? Bool) == true {
-            let spent = Double((e["used_credits"] as? Int) ?? 0) / 100
-            let limit = (e["monthly_limit"] as? Int).map { Double($0) / 100 }
+            // Cents; read as NSNumber so a fractional value doesn't decode to 0.
+            let spent = ((e["used_credits"] as? NSNumber)?.doubleValue ?? 0) / 100
+            let limit = (e["monthly_limit"] as? NSNumber).map { $0.doubleValue / 100 }
             extra = ExtraUsage(
-                spent: String(format: "€%.2f", spent),
+                spentUSD: spent,
+                limitUSD: limit,
                 utilization: limit.map { Int(min(100, ($0 == 0 ? 0 : (spent / $0 * 100)).rounded())) },
-                resetsAt: e["resets_at"] as? String,
-                limit: limit.map { String(format: "€%.2f", $0) }
+                resetsAt: e["resets_at"] as? String
             )
         }
         // Capture every per-model weekly bucket the account exposes, keyed by the

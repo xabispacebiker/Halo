@@ -338,12 +338,20 @@ struct TopProjectsList: View {
 
 struct ExtraUsageCard: View {
     let extra: ExtraUsage
+    @EnvironmentObject var state: AppState
     var body: some View {
-        HStack {
+        let c = state.currency
+        HStack(spacing: 6) {
             Text(L.t("EXTRA USAGE")).font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
             Spacer()
-            Text(extra.spent ?? "—").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.accent)
+            // Spent is real money: show it even when it's 0.
+            Text(c.format(extra.spentUSD, dashIfZero: false))
+                .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.accent)
+            if let lim = extra.limitUSD, lim > 0 {
+                Text("/ " + c.format(lim, decimals: 0, dashIfZero: false))
+                    .font(.system(size: 10)).foregroundStyle(Theme.muted)
+            }
         }
         .claudeCard(padding: 11)
     }

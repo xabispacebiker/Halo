@@ -34,8 +34,10 @@ struct Currency: Equatable {
 
     // Costs are computed in USD (API list prices); convert + format with the
     // user's locale (correct symbol, placement and separators per language).
-    func format(_ usd: Double, decimals: Int = 2) -> String {
-        if usd == 0 { return "—" }   // no data yet → dash, not "0"
+    // `dashIfZero`: estimates show "—" for 0 (no data yet); pass false for real
+    // billed amounts, where 0 is a legitimate value.
+    func format(_ usd: Double, decimals: Int = 2, dashIfZero: Bool = true) -> String {
+        if usd == 0 && dashIfZero { return "—" }
         let f = NumberFormatter()
         f.numberStyle = .currency
         f.currencyCode = code

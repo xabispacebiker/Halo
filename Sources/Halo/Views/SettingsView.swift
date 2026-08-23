@@ -6,7 +6,10 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var rules: RulesStore
-    let currency: Currency
+    // Live, not a snapshot: the window is created once and reused, so a
+    // currency change in the ⋯ menu must show up here without reopening it.
+    @EnvironmentObject var state: AppState
+    private var currency: Currency { state.currency }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

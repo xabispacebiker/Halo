@@ -32,8 +32,7 @@ struct RootView: View {
         }
         .frame(width: 340, height: 524)
         .background(Theme.bg)
-        .environment(\.colorScheme, .light) // honour dynamic colours; comment out to follow system
-        .preferredColorScheme(nil)
+        // Follows the system appearance: Theme's colours are dynamic (light + dark).
     }
 
     // MARK: Header

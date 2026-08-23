@@ -48,6 +48,26 @@ struct Rule: Codable, Identifiable, Equatable {
     var threshold: Double = 80     // %, token count, or currency amount
     var enabled: Bool = true
 
+    init(id: UUID = UUID(), metric: Metric = .sessionPct, model: String? = nil,
+         threshold: Double = 80, enabled: Bool = true) {
+        self.id = id; self.metric = metric; self.model = model
+        self.threshold = threshold; self.enabled = enabled
+    }
+
+    // Lenient decoding: a field added in a later version (or an unknown metric)
+    // falls back to its default instead of failing the whole rules array — the
+    // synthesized decoder would have silently replaced the user's rules with
+    // the defaults.
+    private enum CodingKeys: String, CodingKey { case id, metric, model, threshold, enabled }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        metric = (try? c.decodeIfPresent(Metric.self, forKey: .metric)) ?? .sessionPct
+        model = try c.decodeIfPresent(String.self, forKey: .model)
+        threshold = try c.decodeIfPresent(Double.self, forKey: .threshold) ?? 80
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
+
     static var defaults: [Rule] {
         [ Rule(metric: .sessionPct, threshold: 80),
           Rule(metric: .weeklyPct,  threshold: 80) ]
@@ -87,27 +107,49 @@ final class RulesStore: ObservableObject {
 
 @MainActor
 final class NotificationEngine {
-    // Rising-edge state per rule so we notify once per crossing, re-arming
-    // when the value falls back below the threshold (or the period resets).
-    private var fired: [UUID: Bool] = [:]
+    // Rising-edge state per rule so we notify once per crossing. Persisted, so a
+    // relaunch while still over the line doesn't re-notify (launch-at-login used
+    // to alert every boot). Re-arms only once the value drops clearly BELOW the
+    // threshold — a rolling 5h window ticks 80→79→80 as usage ages out, and
+    // without hysteresis that's a notification per wobble.
+    private var fired: Set<UUID>
+    private static let firedKey = "notificationFired.v1"
+
+    init() {
+        let ids = UserDefaults.standard.stringArray(forKey: Self.firedKey) ?? []
+        fired = Set(ids.compactMap(UUID.init(uuidString:)))
+    }
+
+    private func saveFired() {
+        UserDefaults.standard.set(fired.map(\.uuidString), forKey: Self.firedKey)
+    }
+
+    // Re-arm margin below the threshold: 2 points for percentages, 5% for
+    // token/cost amounts.
+    private func rearmLevel(_ rule: Rule) -> Double {
+        rule.metric.isAccount ? rule.threshold - 2 : rule.threshold * 0.95
+    }
 
     func evaluate(rules: [Rule], code: CodeStats, usage: UsageData?, currency: Currency) {
+        var changed = false
         for rule in rules where rule.enabled {
             guard let value = currentValue(rule, code: code, usage: usage, currency: currency) else {
                 continue
             }
             if value >= rule.threshold {
-                if fired[rule.id] != true {
-                    fired[rule.id] = true
+                if !fired.contains(rule.id) {
+                    fired.insert(rule.id); changed = true
                     notify(rule, value: value, currency: currency)
                 }
-            } else {
-                fired[rule.id] = false
+            } else if value < rearmLevel(rule), fired.contains(rule.id) {
+                fired.remove(rule.id); changed = true
             }
         }
         // Forget state for deleted rules.
         let live = Set(rules.map(\.id))
-        for k in fired.keys where !live.contains(k) { fired.removeValue(forKey: k) }
+        let stale = fired.subtracting(live)
+        if !stale.isEmpty { fired.subtract(stale); changed = true }
+        if changed { saveFired() }
     }
 
     private func modelUse(_ map: [String: ModelUse], _ model: String?) -> ModelUse? {

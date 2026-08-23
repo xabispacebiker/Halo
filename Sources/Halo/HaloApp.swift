@@ -5,6 +5,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UserNotifications
 
 // ── App entry ──────────────────────────────────────────────────────────────────
 
@@ -21,7 +22,7 @@ struct HaloApp: App {
 
 // ── App delegate: agent mode + startup ─────────────────────────────────────────
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusController: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,8 +31,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let dockImg = NSImage(contentsOf: icns) {
             NSApp.applicationIconImage = dockImg // used by notifications
         }
+        // Without a delegate macOS silently drops notifications that arrive
+        // while the app is frontmost — which Halo is whenever the popover or a
+        // window is open. Present them anyway.
+        if isAppBundled { UNUserNotificationCenter.current().delegate = self }
         AppState.shared.start()
         statusController = StatusItemController()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
     }
 }
 

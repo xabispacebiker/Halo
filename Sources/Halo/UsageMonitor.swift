@@ -55,7 +55,15 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
     private var pollTimer: Timer?
     private var loginPollTimer: Timer?
     private var hiddenReady = false
-    private var orgId: String?   // resolved once from /api/organizations
+    private var orgId: String?   // resolved from /api/organizations; dropped on auth/404 so it re-resolves
+    // Auth failures are often transient (a Cloudflare challenge, a flaky 403 right
+    // after wake). Only after several in a row do we treat the session as gone —
+    // and even then we never pop the login window ourselves: the popover's
+    // "Sign in" button does. (Auto-opening from a poll used to loop: open →
+    // see the same stale cookie → close → fail → open…, stealing focus each time.)
+    private var authFailures = 0
+    private static let authFailuresToExpire = 3
+    private static let loginOfferedKey = "loginOffered"   // first run: open sign-in once
 
     private let homeURL = URL(string: "https://claude.ai/new")!
     private let usagePath = "/api/usage"
@@ -88,7 +96,10 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             guard let self else { return }
             if signedIn {
                 self.loadHiddenThenPoll()
-            } else {
+            } else if !UserDefaults.standard.bool(forKey: Self.loginOfferedKey) {
+                // First run only. Later launches while signed out (e.g. someone
+                // using just the developer-API mode) must not steal focus at login.
+                UserDefaults.standard.set(true, forKey: Self.loginOfferedKey)
                 self.openLogin()
             }
         }
@@ -146,19 +157,21 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
     // Usage moved from /api/usage to /api/organizations/{uuid}/usage. We resolve
     // the org UUID once (cached), then hit the org-scoped endpoint each poll.
     private static let fetchJS = """
-    async function tryGet(u){
+    async function tryGet(u, max){
       try { const r = await fetch(u, { credentials:'include', headers:{Accept:'application/json'} });
-            const t = await r.text(); return { status:r.status, finalUrl:r.url, body:t.slice(0,8000) }; }
+            const t = await r.text(); return { status:r.status, finalUrl:r.url, body:(max ? t.slice(0,max) : t) }; }
       catch(e){ return { error:String(e) }; }
     }
     let oid = org;
     if (!oid) {
-      const orgs = await tryGet('/api/organizations');
-      if (orgs.status === 401 || (orgs.finalUrl||'').includes('/login')) return JSON.stringify({ auth:false });
+      // The org list can be several KB per org (settings/capabilities) — never
+      // truncate it, or JSON.parse fails and we'd report 'no-org' forever.
+      const orgs = await tryGet('/api/organizations', 0);
+      if (orgs.status === 401 || orgs.status === 403 || (orgs.finalUrl||'').includes('/login')) return JSON.stringify({ auth:false });
       try { const a = JSON.parse(orgs.body); if (Array.isArray(a) && a.length) oid = (a.find(o=>!o.api_disabled)||a[0]).uuid; } catch(e){}
     }
     if (!oid) return JSON.stringify({ error:'no-org' });
-    const u = await tryGet('/api/organizations/' + oid + '/usage');
+    const u = await tryGet('/api/organizations/' + oid + '/usage', 16000);
     return JSON.stringify({ orgId:oid, usage:u });
     """
 
@@ -181,22 +194,27 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 self.log("poll: JS failed — reloading hidden"); self.reloadHidden()
                 return
             }
-            if resp["auth"] != nil { self.log("poll: auth expired"); self.handleAuthExpired(); return }
+            if resp["auth"] != nil { self.noteAuthFailure("org list"); return }
             if let err = resp["error"] as? String { self.log("poll: \(err)"); return }
             if let oid = resp["orgId"] as? String { self.orgId = oid }
             guard let u = resp["usage"] as? [String: Any] else { return }
             let status = u["status"] as? Int ?? 0
             let final = u["finalUrl"] as? String ?? ""
             if status == 401 || status == 403 || final.contains("/login") {
-                self.log("poll: auth expired"); self.handleAuthExpired(); return
+                // A 403 on the org-scoped URL can also mean "wrong org for this
+                // account" (after switching accounts) — re-resolve next time.
+                self.orgId = nil
+                self.noteAuthFailure("usage \(status)"); return
             }
             guard (200..<300).contains(status),
                   let bd = (u["body"] as? String)?.data(using: .utf8),
                   let json = try? JSONSerialization.jsonObject(with: bd) as? [String: Any],
                   let parsed = Self.parse(json) else {
                 self.log("poll: usage not parseable (status \(status))")
+                if status == 404 { self.orgId = nil }   // stale org id → re-resolve
                 return
             }
+            self.authFailures = 0
             self.usage = parsed
             self.hasSession = true
             self.lastUpdated = Date()
@@ -208,11 +226,20 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         }
     }
 
+    private func noteAuthFailure(_ what: String) {
+        authFailures += 1
+        log("poll: auth failure \(authFailures)/\(Self.authFailuresToExpire) (\(what))")
+        if authFailures >= Self.authFailuresToExpire { handleAuthExpired() }
+    }
+
+    // Session really gone: show the signed-out card (its button opens sign-in).
     private func handleAuthExpired() {
+        log("poll: session expired")
         hasSession = false
         usage = nil
+        orgId = nil
+        authFailures = 0
         pollTimer?.invalidate(); pollTimer = nil
-        openLogin()
     }
 
     static func parse(_ json: [String: Any]) -> UsageData? {
@@ -275,23 +302,52 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         loginWindow = win
         loginWeb = web
 
-        // Poll the cookie store while the window is open; close as soon as we see a session.
+        // If the user closes the window without signing in, stop polling and
+        // drop the web view (it used to keep polling cookies every second forever).
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: win, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.loginWindow != nil else { return }
+                self.tearDownLogin()
+            }
+        }
+
+        // Poll while the window is open; close as soon as a session is VERIFIED.
         loginPollTimer?.invalidate()
-        loginPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        loginPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkLoginCookies() }
         }
     }
 
+    private var verifyingLogin = false
+
+    // A sessionKey cookie alone isn't proof — after an expiry the stale one is
+    // still there. Confirm with a real authenticated request from the login view.
     private func checkLoginCookies() {
         store.httpCookieStore.getAllCookies { [weak self] cookies in
-            guard let self, cookies.contains(where: { $0.name == "sessionKey" && !$0.value.isEmpty }) else { return }
-            self.loginPollTimer?.invalidate(); self.loginPollTimer = nil
-            self.loginWindow?.close()
-            self.loginWindow = nil
-            self.loginWeb = nil
-            self.hasSession = true
-            self.loadHiddenThenPoll()
+            guard let self, !self.verifyingLogin, let web = self.loginWeb,
+                  cookies.contains(where: { $0.name == "sessionKey" && !$0.value.isEmpty }) else { return }
+            self.verifyingLogin = true
+            Task { @MainActor in
+                defer { self.verifyingLogin = false }
+                let js = "const r = await fetch('/api/organizations', {credentials:'include', headers:{Accept:'application/json'}}); return r.status;"
+                let status = (try? await web.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)) as? Int
+                guard status == 200, self.loginWindow != nil else { return }
+                self.log("login: session verified")
+                self.tearDownLogin()
+                self.authFailures = 0
+                self.orgId = nil          // a different account may be signing in
+                self.hasSession = true
+                self.loadHiddenThenPoll()
+            }
         }
+    }
+
+    private func tearDownLogin() {
+        loginPollTimer?.invalidate(); loginPollTimer = nil
+        let win = loginWindow
+        loginWindow = nil
+        loginWeb = nil
+        win?.close()
     }
 
     // MARK: Disconnect
@@ -301,6 +357,8 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         pollTimer?.invalidate(); pollTimer = nil
         usage = nil
         hasSession = false
+        orgId = nil          // the next account may belong to a different org
+        authFailures = 0
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         store.removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
             guard let self else { return }

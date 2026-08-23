@@ -4,6 +4,7 @@
 
 import SwiftUI
 import AppKit
+import Combine
 import UserNotifications
 
 enum Tab: String, CaseIterable, Identifiable {
@@ -83,12 +84,19 @@ final class AppState: ObservableObject {
 
     private static let currencyKey = "currencyOverride"   // absent = follow system
     private static let showPercentKey = "showBarPercent"
+    private var bag = Set<AnyCancellable>()
 
     init() {
         let override = UserDefaults.standard.string(forKey: Self.currencyKey)
         let code = override ?? Locale.current.currency?.identifier ?? "USD"
         self.currency = Currency(code: code, rate: FXRates.shared.rate(for: code))
         self.showBarPercent = UserDefaults.standard.object(forKey: Self.showPercentKey) as? Bool ?? true
+        // Views read `state.usage.*` / `state.apiUsage.*` through this object, but
+        // a nested ObservableObject's changes don't reach our publisher on their
+        // own — without this, the Usage tab only refreshed with the 30 s stats
+        // timer (e.g. still "Not signed in" for up to 30 s after logging in).
+        usage.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        apiUsage.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
     }
 
     func setShowBarPercent(_ v: Bool) {
@@ -169,7 +177,7 @@ final class AppState: ObservableObject {
         if let w = settingsWindow {
             w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return
         }
-        let host = NSHostingController(rootView: SettingsView(rules: rules, currency: currency))
+        let host = NSHostingController(rootView: SettingsView(rules: rules).environmentObject(self))
         let win = NSWindow(contentViewController: host)
         win.title = "Halo — Notifications"
         win.styleMask = [.titled, .closable]

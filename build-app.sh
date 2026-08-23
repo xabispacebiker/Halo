@@ -1,7 +1,8 @@
 #!/bin/bash
-# Builds ClaudeOrb.app from the SwiftPM target: compiles release, assembles the
+# Builds Halo.app from the SwiftPM target: compiles release, assembles the
 # bundle (binary + resource bundle + Info.plist + icon), and ad-hoc signs it.
-# Usage: ./build-app.sh [install]   — pass "install" to copy into /Applications.
+# Usage: ./build-app.sh [install]   — pass "install" to copy into /Applications
+#        and relaunch. Without it, the signed app is left in dist/.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -67,14 +68,27 @@ xattr -cr "$SIGNED" 2>/dev/null || true
 codesign --force --deep --sign - "$SIGNED" >/dev/null
 codesign --verify --verbose=1 "$SIGNED" 2>&1 | tail -1
 
+# Put the SIGNED bundle back in dist/ — the seal is already computed, so the
+# xattrs the file provider re-adds afterwards don't break it. Previously dist/
+# held the unsigned copy and the signed one only lived in $TMPDIR.
+rm -rf "$OUT"
+ditto "$SIGNED" "$OUT"
+
 SIZE=$(du -sh "$SIGNED" | cut -f1)
-echo "▸ Built ${APP_NAME}.app (${SIZE})"
+echo "▸ Built ${OUT} (${SIZE}, signed)"
 
 if [[ "${1:-}" == "install" ]]; then
-  echo "▸ Installing to /Applications…"
-  pkill -f "/Applications/${APP_NAME}.app/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
-  sleep 1
-  rm -rf "/Applications/${APP_NAME}.app"
-  ditto "$SIGNED" "/Applications/${APP_NAME}.app"
-  echo "▸ Installed."
+  DEST="/Applications/${APP_NAME}.app"
+  echo "▸ Installing to ${DEST}…"
+  # Stop any running copy (installed, dist/, or .build) and wait for it to exit.
+  pkill -x "${APP_NAME}" 2>/dev/null || true
+  for _ in $(seq 1 20); do pgrep -x "${APP_NAME}" >/dev/null || break; sleep 0.25; done
+  # Stage next to the destination, then swap — a failed copy never leaves
+  # /Applications without an app.
+  rm -rf "${DEST}.new"
+  ditto "$SIGNED" "${DEST}.new"
+  rm -rf "$DEST"
+  mv "${DEST}.new" "$DEST"
+  echo "▸ Installed. Relaunching…"
+  open "$DEST"
 fi

@@ -103,8 +103,8 @@ struct APIUsageView: View {
                 VStack(spacing: 0) {
                     ForEach(top, id: \.key) { item in
                         HStack(spacing: 8) {
-                            Text(Pricing.shortName(item.key).capitalized).font(.system(size: 12)).foregroundStyle(Theme.text)
-                                .lineLimit(1).truncationMode(.middle)
+                            Text(Pricing.displayName(item.key)).font(.system(size: 12)).foregroundStyle(Theme.text)
+                                .lineLimit(1).truncationMode(.middle).help(item.key)
                             Spacer(minLength: 8)
                             Text(Format.tokens(item.value.tokens)).font(.system(size: 10)).foregroundStyle(Theme.muted)
                             Text(c.format(item.value.costUSD, dashIfZero: false)).font(.system(size: 12.5, weight: .semibold, design: .serif))
@@ -139,10 +139,10 @@ struct APITrendsView: View {
     @ObservedObject var api: APIUsageMonitor
     @EnvironmentObject var state: AppState
 
-    private var todayKey: String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC")
-        return f.string(from: Date())
-    }
+    private static let dayKeyFormatter: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC"); return f
+    }()
+    private var todayKey: String { Self.dayKeyFormatter.string(from: Date()) }
 
     var body: some View {
         APIGate(api: api) { d in chart(d) }
@@ -174,15 +174,7 @@ struct APITrendsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private func legend(_ text: String) -> some View {
-        HStack(spacing: 4) {
-            ZStack {
-                Capsule().fill(Theme.trendLine).frame(width: 13, height: 2)
-                Circle().fill(Theme.trendLine).frame(width: 4, height: 4)
-            }.frame(width: 13)
-            Text(text).font(.system(size: 9)).foregroundStyle(Theme.muted)
-        }
-    }
+    private func legend(_ text: String) -> some View { TrendLegend(text: text) }
 }
 
 // ── Admin API key entry window ──────────────────────────────────────────────────
@@ -202,12 +194,16 @@ struct APIKeyView: View {
                 Text(L.t("The current key was rejected. Check it carries the usage/cost scope."))
                     .font(.system(size: 11)).foregroundStyle(Theme.ringHigh)
             }
+            if api.saveFailed {
+                Text(L.t("Couldn't store the key in your Keychain."))
+                    .font(.system(size: 11)).foregroundStyle(Theme.ringHigh)
+            }
             HStack {
                 if api.hasKey {
                     Button(L.t("Remove key"), role: .destructive) { api.clearKey(); key = "" }
                 }
                 Spacer()
-                Button(L.t("Save")) { api.setKey(key); key = ""; closeWindow() }
+                Button(L.t("Save")) { if api.setKey(key) { key = ""; closeWindow() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -219,6 +215,6 @@ struct APIKeyView: View {
     }
 
     private func closeWindow() {
-        NSApp.windows.first { $0.title == "Halo — API key" }?.close()
+        NSApp.windows.first { $0.identifier?.rawValue == "halo.apiKey" }?.close()
     }
 }

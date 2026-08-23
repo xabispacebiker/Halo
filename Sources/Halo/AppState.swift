@@ -121,7 +121,10 @@ final class AppState: ObservableObject {
         FXRates.shared.refreshIfStale()
         refreshStats()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshStats() }
+            Task { @MainActor in
+                self?.refreshStats()
+                FXRates.shared.refreshIfStale()   // self-throttled to once a day; the app runs for weeks
+            }
         }
         usage.onUsage = { [weak self] _ in self?.evaluateRules() }
         usage.start()
@@ -141,13 +144,6 @@ final class AppState: ObservableObject {
     func applyCurrency() {
         let code = currencyOverride ?? Locale.current.currency?.identifier ?? "USD"
         currency = Currency(code: code, rate: FXRates.shared.rate(for: code))
-    }
-
-    /// Tray title: "12% · 34%" from session/weekly, or "—".
-    var trayTitle: String {
-        let parts = [usage.usage?.fiveHour?.utilization, usage.usage?.sevenDay?.utilization]
-            .compactMap { $0 }.map { "\($0)%" }
-        return parts.isEmpty ? "" : parts.joined(separator: " · ")
     }
 
     private func refreshStats() {
@@ -179,7 +175,7 @@ final class AppState: ObservableObject {
         }
         let host = NSHostingController(rootView: SettingsView(rules: rules).environmentObject(self))
         let win = NSWindow(contentViewController: host)
-        win.title = "Halo — Notifications"
+        win.title = "Halo — " + L.t("Notifications")
         win.styleMask = [.titled, .closable]
         win.setContentSize(NSSize(width: 470, height: 440))
         win.isReleasedWhenClosed = false
@@ -197,7 +193,8 @@ final class AppState: ObservableObject {
         }
         let host = NSHostingController(rootView: APIKeyView(api: apiUsage).environmentObject(self))
         let win = NSWindow(contentViewController: host)
-        win.title = "Halo — API key"
+        win.title = "Halo — " + L.t("API key")
+        win.identifier = NSUserInterfaceItemIdentifier("halo.apiKey")
         win.styleMask = [.titled, .closable]
         win.setContentSize(NSSize(width: 460, height: 320))
         win.isReleasedWhenClosed = false

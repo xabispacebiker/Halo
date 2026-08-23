@@ -26,6 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var statusController: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Dev aid: `Halo --dump-stats` prints the local-stats engine's numbers
+        // (today/week/streak/top projects) and exits. No UI, no network.
+        if CommandLine.arguments.contains("--dump-stats") {
+            StatsEngine.dumpAndExit()
+        }
         NSApp.setActivationPolicy(.accessory) // menubar only, no Dock icon
         if let icns = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
            let dockImg = NSImage(contentsOf: icns) {

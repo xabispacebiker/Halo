@@ -105,16 +105,30 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         }
     }
 
+    // ~/.halo/debug.log — owner-only, rotated at 1 MB (one generation kept as
+    // debug.log.1). It's an activity trace (poll results, timestamps), so it
+    // must neither grow forever nor be world-readable.
+    private static let logLimit = 1 << 20
+    private static let logFormatter = ISO8601DateFormatter()
+
     func log(_ s: String) {
-        let line = ISO8601DateFormatter().string(from: Date()) + " " + s + "\n"
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".halo")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let line = Self.logFormatter.string(from: Date()) + " " + s + "\n"
+        let fm = FileManager.default
+        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".halo")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
         let url = dir.appendingPathComponent("debug.log")
         guard let data = line.data(using: .utf8) else { return }
+        if let size = (try? fm.attributesOfItem(atPath: url.path)[.size]) as? Int, size > Self.logLimit {
+            let old = dir.appendingPathComponent("debug.log.1")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: url, to: old)
+        }
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile(); h.write(data); try? h.close()
         } else {
             try? data.write(to: url)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
     }
 
@@ -122,7 +136,7 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         store.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self else { return }
             let signedIn = cookies.contains { $0.name == "sessionKey" && !$0.value.isEmpty }
-            self.log("refreshSession: cookies=[\(cookies.map(\.name).joined(separator: ","))] sessionKey=\(signedIn)")
+            self.log("refreshSession: \(cookies.count) cookies, sessionKey=\(signedIn)")
             self.hasSession = signedIn
             self.checking = false
             if !signedIn { self.usage = nil }
@@ -292,7 +306,7 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
-        win.title = "Sign in to Claude"
+        win.title = L.t("Sign in to Claude")
         win.contentView = web
         win.center()
         win.isReleasedWhenClosed = false

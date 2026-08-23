@@ -10,15 +10,6 @@ import AppKit
 // Everything is a dynamic NSColor so the popover follows the system appearance.
 
 extension Color {
-    /// Hex like 0xRRGGBB.
-    init(hex: UInt32) {
-        self.init(
-            red:   Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >>  8) & 0xFF) / 255,
-            blue:  Double( hex        & 0xFF) / 255
-        )
-    }
-
     /// Resolves to `light` or `dark` depending on the current system appearance.
     init(light: UInt32, dark: UInt32) {
         let l = NSColor(srgbRed: Double((light >> 16) & 0xFF)/255, green: Double((light >> 8) & 0xFF)/255, blue: Double(light & 0xFF)/255, alpha: 1)

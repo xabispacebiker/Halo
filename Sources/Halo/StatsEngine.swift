@@ -11,7 +11,6 @@ struct TodayStats: Equatable {
     var cost = 0.0
     var lines = 0
     var files = 0
-    var topModel = "—"
 }
 
 struct WeekStats: Equatable {
@@ -98,6 +97,17 @@ enum Pricing {
               + Double(usage.cacheRead) * p.input * 0.1) / 1_000_000
     }
 
+    // "claude-opus-4-8" → "Opus 4.8", "claude-sonnet-5" → "Sonnet 5", "claude-haiku-4-5-20251001" → "Haiku 4.5".
+    static func displayName(_ model: String) -> String {
+        let parts = model.split(separator: "-").map(String.init)
+        guard let fi = parts.firstIndex(where: { ["fable", "mythos", "opus", "sonnet", "haiku"].contains($0) }) else {
+            return model
+        }
+        let family = parts[fi].capitalized
+        let nums = parts[(fi + 1)...].prefix { $0.count <= 2 && Int($0) != nil }   // skip date suffixes
+        return nums.isEmpty ? family : family + " " + nums.joined(separator: ".")
+    }
+
     static func shortName(_ model: String) -> String {
         if model.contains("fable")  { return "fable" }
         if model.contains("mythos") { return "mythos" }
@@ -123,19 +133,44 @@ final class StatsEngine: @unchecked Sendable {
         let ts: Date
         let dayKey: String
         let model: String
-        let tokens: Int
-        let cost: Double
-        let lines: Int
-        let files: [String]
+        var usage: Usage
+        var tokens: Int
+        var cost: Double
+        var lines: Int
+        var files: [String]
         let dedupKey: String?
         let project: String   // the ~/.claude/projects/<folder> this came from
+
+        init(_ p: Partial, key: String?, project: String, dayKey: String) {
+            ts = p.ts; self.dayKey = dayKey; model = p.model
+            usage = p.usage; tokens = p.usage.total; cost = Pricing.cost(model: p.model, usage: p.usage)
+            lines = p.lines; files = p.files; dedupKey = key; self.project = project
+        }
+
+        // A later chunk of the same message (see Partial).
+        mutating func absorb(_ p: Partial) {
+            var merged = Partial(ts: ts, model: model, usage: usage, lines: lines, files: files)
+            merged.merge(p)
+            usage = merged.usage; tokens = merged.usage.total
+            cost = Pricing.cost(model: model, usage: merged.usage)
+            lines = merged.lines; files = merged.files
+        }
     }
 
+    // Per-file cache. JSONL transcripts are append-only, so a changed file is
+    // parsed from the last byte offset, not from scratch (the live session file
+    // can be >100 MB and changes every few seconds). Events older than the
+    // 30-day window are folded into `activeDays` (all the streak needs), which
+    // keeps memory flat: a month-old 80 MB transcript costs a few day keys.
     private struct FileEntry {
-        let size: Int
-        let mtime: TimeInterval
-        let events: [Event]
-        let samples: [LatencySample]
+        var size: Int
+        var mtime: TimeInterval
+        var events: [Event]
+        var samples: [LatencySample]
+        var activeDays: Set<String>
+        var offset: Int            // bytes consumed (only whole lines)
+        var lastUserTs: Date?      // parser state carried across appends
+        var lastKey: String?       // dedup key of events.last, to absorb late chunks
     }
 
     // One user→assistant gap: a proxy for response time, bucketed by local hour.
@@ -154,6 +189,44 @@ final class StatsEngine: @unchecked Sendable {
             .appendingPathComponent(".claude/projects")
     }
 
+    // `Halo --dump-stats`: print the engine's numbers (USD) and exit. Runs the
+    // refresh twice so the cached/incremental path is exercised too.
+    static func dumpAndExit() -> Never {
+        let engine = StatsEngine()
+        let t0 = Date()
+        let first = engine.refresh()
+        let t1 = Date()
+        let second = engine.refresh()
+        let t2 = Date()
+        func row(_ k: String, _ v: Any) { print("\(k): \(v)") }
+        row("first refresh (s)", String(format: "%.2f", t1.timeIntervalSince(t0)))
+        row("cached refresh (s)", String(format: "%.3f", t2.timeIntervalSince(t1)))
+        var a = first, b = second; a.lastUpdated = b.lastUpdated
+        row("cached == full (excluding lastUpdated)", a == b ? "yes" : "no (live file may have grown)")
+        row("today.tokens", first.today.tokens)
+        row("today.cost", String(format: "%.2f", first.today.cost))
+        row("today.lines", first.today.lines)
+        row("today.files", first.today.files)
+        row("week.tokens", first.week.tokens)
+        row("week.cost", String(format: "%.2f", first.week.cost))
+        row("week.streak", first.week.streak)
+        row("displayName", ["claude-opus-4-8", "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-fable-5", "claude-opus-5"].map(Pricing.displayName).joined(separator: " | "))
+        row("l10n", "\(L.lang): \(L.t("used")) / \(L.t("Weekly limit %")) / \(L.t("Reached %@ (alert at %@).", "80%", "75%"))")
+        let ev = engine.cache.values.reduce(0) { $0 + $1.events.count }
+        let sm = engine.cache.values.reduce(0) { $0 + $1.samples.count }
+        let fp = engine.cache.values.reduce(0) { $0 + $1.events.reduce(0) { $0 + $1.files.count } }
+        let dk = engine.cache.values.reduce(0) { $0 + $1.activeDays.count }
+        row("cache.files", engine.cache.count)
+        row("cache.events", ev); row("cache.samples", sm); row("cache.filePaths", fp); row("cache.activeDays", dk)
+        for (k, v) in first.weekByModel.sorted(by: { $0.value.tokens > $1.value.tokens }) {
+            row("week.model.\(k)", "\(v.tokens) tok  \(String(format: "%.2f", v.cost))")
+        }
+        for (k, v) in first.weekByProject.sorted(by: { $0.value.tokens > $1.value.tokens }).prefix(5) {
+            row("week.project.\(k)", "\(v.tokens) tok")
+        }
+        exit(0)
+    }
+
     private func dayKey(_ date: Date) -> String {
         let c = cal.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -170,27 +243,72 @@ final class StatsEngine: @unchecked Sendable {
         return out
     }
 
-    private func collect() -> (events: [Event], samples: [LatencySample]) {
+    private static let keepWindow: TimeInterval = 31 * 24 * 3600
+    private static let parseConcurrency = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
+
+    private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>) {
         let files = jsonlFiles()
         let alive = Set(files.map(\.path))
+        let keepAfter = now.addingTimeInterval(-Self.keepWindow)
         var events: [Event] = []
         var samples: [LatencySample] = []
-        for url in files {
+        var activeDays = Set<String>()
+        // Pass 1: reuse cached entries; queue the changed/new files for parsing.
+        var entries = [FileEntry?](repeating: nil, count: files.count)
+        var work: [(i: Int, url: URL, entry: FileEntry, from: Int)] = []
+        for (i, url) in files.enumerated() {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attrs?[.size] as? Int) ?? 0
             let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
             if let e = cache[url.path], e.size == size, e.mtime == mtime {
-                events.append(contentsOf: e.events)
-                samples.append(contentsOf: e.samples)
+                entries[i] = e
+            } else if var e = cache[url.path], size >= e.offset {
+                e.size = size; e.mtime = mtime
+                work.append((i, url, e, e.offset))          // appended → tail only
             } else {
-                let parsed = parseFile(url)
-                cache[url.path] = FileEntry(size: size, mtime: mtime, events: parsed.events, samples: parsed.samples)
-                events.append(contentsOf: parsed.events)
-                samples.append(contentsOf: parsed.samples)
+                let e = FileEntry(size: size, mtime: mtime, events: [], samples: [], activeDays: [],
+                                  offset: 0, lastUserTs: nil, lastKey: nil)
+                work.append((i, url, e, 0))
             }
         }
+        // Pass 2: parse in parallel — files are independent, and the first launch
+        // has to chew through every transcript (GBs). Results land by index so
+        // the output order is deterministic.
+        if !work.isEmpty {
+            let lock = NSLock()
+            // Cap the fan-out: more threads mostly means a higher transient peak
+            // (each holds chunk buffers + a JSON tree), not a faster scan.
+            let gate = DispatchSemaphore(value: Self.parseConcurrency)
+            DispatchQueue.concurrentPerform(iterations: work.count) { w in
+                gate.wait(); defer { gate.signal() }
+                var e = work[w].entry
+                parse(work[w].url, into: &e, from: work[w].from)
+                compact(&e, keepAfter: keepAfter)
+                lock.lock(); entries[work[w].i] = e; lock.unlock()
+            }
+            // Hand the parse's freed pages back to the OS; malloc otherwise keeps
+            // hundreds of MB resident after the first full scan.
+            malloc_zone_pressure_relief(nil, 0)
+        }
+        for (i, url) in files.enumerated() {
+            guard let entry = entries[i] else { continue }
+            cache[url.path] = entry
+            events.append(contentsOf: entry.events)
+            samples.append(contentsOf: entry.samples)
+            activeDays.formUnion(entry.activeDays)
+        }
         for key in cache.keys where !alive.contains(key) { cache.removeValue(forKey: key) }
-        return (events, samples)
+        return (events, samples, activeDays)
+    }
+
+    // Drop events/samples that can no longer affect any window, keeping only
+    // their days for the streak.
+    private func compact(_ e: inout FileEntry, keepAfter: Date) {
+        for ev in e.events { e.activeDays.insert(ev.dayKey) }
+        guard e.events.contains(where: { $0.ts < keepAfter }) || e.samples.contains(where: { $0.ts < keepAfter }) else { return }
+        e.events.removeAll { $0.ts < keepAfter }
+        e.samples.removeAll { $0.ts < keepAfter }
+        if e.events.isEmpty { e.lastKey = nil }
     }
 
     // One assistant JSONL line, before merging. Claude Code writes a message as
@@ -228,52 +346,95 @@ final class StatsEngine: @unchecked Sendable {
         return url.deletingLastPathComponent().lastPathComponent
     }
 
-    private func parseFile(_ url: URL) -> (events: [Event], samples: [LatencySample]) {
-        guard let data = try? Data(contentsOf: url) else { return ([], []) }
+    private static let assistantMarker = Data("\"type\":\"assistant\"".utf8)
+    private static let userMarker = Data("\"type\":\"user\"".utf8)
+
+    // Parse `url` from byte `offset`, appending to the entry. Only whole lines
+    // are consumed: a trailing partial line (the writer mid-append) is left for
+    // the next pass. Lines are byte-checked for the two record types we use
+    // before paying for JSON deserialization (more than half the bytes of a big
+    // transcript are tool results and progress records).
+    private static let chunkSize = 8 << 20   // 8 MB reads: never hold a 100+ MB transcript in memory
+
+    private func parse(_ url: URL, into e: inout FileEntry, from offset: Int) {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? fh.close() }
+        if offset > 0 { guard (try? fh.seek(toOffset: UInt64(offset))) != nil else { return } }
         let project = projectName(for: url)
-        var partials: [(key: String?, p: Partial)] = []
-        var indexByKey: [String: Int] = [:]
-        var samples: [LatencySample] = []
-        var lastUserTs: Date? = nil   // for the user→assistant response-time gap
-        // Split on newlines without making one huge String first.
-        var start = data.startIndex
         let nl: UInt8 = 0x0a
-        while start < data.endIndex {
-            let end = data[start...].firstIndex(of: nl) ?? data.endIndex
-            if end > start,
-               let obj = try? JSONSerialization.jsonObject(with: data[start..<end]) as? [String: Any],
-               let type = obj["type"] as? String,
-               let ts = (obj["timestamp"] as? String).flatMap(parseDate) {
-                if type == "user" {
-                    lastUserTs = ts
-                } else if type == "assistant" {
-                    let (key, part) = parseAssistant(obj, ts: ts)
-                    if let key, let i = indexByKey[key] {
-                        partials[i].p.merge(part)
-                    } else {
-                        if let key { indexByKey[key] = partials.count }
-                        partials.append((key, part))
-                        // Response time: the gap to the FIRST chunk of the reply.
-                        if let u = lastUserTs {
-                            let gap = ts.timeIntervalSince(u)
-                            // Drop non-positive and very long gaps (paused sessions).
-                            if gap > 0, gap < 600 {
-                                samples.append(LatencySample(ts: ts, hour: cal.component(.hour, from: ts), seconds: gap))
-                            }
-                            lastUserTs = nil
+        var consumed = 0            // whole lines consumed, relative to `offset`
+        var carry = Data()          // partial line left over from the previous chunk
+        // Each chunk in its own pool: FileHandle hands back autoreleased buffers,
+        // which would otherwise pile up for the whole refresh (≈ every byte read).
+        var more = true
+        while more {
+            autoreleasepool {
+                guard let chunk = try? fh.read(upToCount: Self.chunkSize), !chunk.isEmpty else { more = false; return }
+                var data = carry; data.append(chunk); carry = Data()
+                var start = data.startIndex
+                while start < data.endIndex {
+                    guard let end = data[start...].firstIndex(of: nl) else {
+                        carry = Data(data[start...])     // partial tail → prepend to the next chunk
+                        break
+                    }
+                    let line = data[start..<end]
+                    consumed += (end - start) + 1
+                    start = data.index(after: end)
+                    guard !line.isEmpty else { continue }
+                    parseLine(line, into: &e, project: project)
+                }
+            }
+        }
+        e.offset = offset + consumed   // a final unterminated line is re-read next time
+    }
+
+    private static let timestampMarker = Data("\"timestamp\":\"".utf8)
+
+    // Pull the "timestamp" value out of a line without deserializing it.
+    private func quickTimestamp(_ line: Data) -> Date? {
+        guard let r = line.range(of: Self.timestampMarker) else { return nil }
+        let valueStart = r.upperBound
+        guard let quote = line[valueStart...].firstIndex(of: 0x22) else { return nil }
+        return String(data: line[valueStart..<quote], encoding: .utf8).flatMap(parseDate)
+    }
+
+    private func parseLine(_ line: Data, into e: inout FileEntry, project: String) {
+        let isAssistant = line.range(of: Self.assistantMarker) != nil
+        if !isAssistant {
+            // A user line only contributes its timestamp (for response time) —
+            // and it can be huge (tool results embed whole files), so never
+            // deserialize it.
+            if line.range(of: Self.userMarker) != nil, let ts = quickTimestamp(line) { e.lastUserTs = ts }
+            return
+        }
+        // JSONSerialization returns autoreleased objects; without a pool per
+        // line they'd all stay alive until the whole refresh returns (GBs).
+        autoreleasepool {
+            guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  (obj["type"] as? String) == "assistant",
+                  let ts = (obj["timestamp"] as? String).flatMap(parseDate) else { return }
+            do {
+                let (key, part) = parseAssistant(obj, ts: ts)
+                // Synthetic/interrupted rows ("<synthetic>" model, no usage, no
+                // edits) carry nothing and would show up as an empty model.
+                guard part.usage.total > 0 || part.lines > 0 || !part.files.isEmpty else { return }
+                if let key, key == e.lastKey, !e.events.isEmpty {
+                    e.events[e.events.count - 1].absorb(part)
+                } else {
+                    e.events.append(Event(part, key: key, project: project, dayKey: dayKey(ts)))
+                    e.lastKey = key
+                    // Response time: the gap to the FIRST chunk of the reply.
+                    if let u = e.lastUserTs {
+                        let gap = ts.timeIntervalSince(u)
+                        // Drop non-positive and very long gaps (paused sessions).
+                        if gap > 0, gap < 600 {
+                            e.samples.append(LatencySample(ts: ts, hour: cal.component(.hour, from: ts), seconds: gap))
                         }
+                        e.lastUserTs = nil
                     }
                 }
             }
-            start = end < data.endIndex ? data.index(after: end) : data.endIndex
         }
-        let events = partials.map { entry -> Event in
-            let p = entry.p
-            return Event(ts: p.ts, dayKey: dayKey(p.ts), model: p.model,
-                         tokens: p.usage.total, cost: Pricing.cost(model: p.model, usage: p.usage),
-                         lines: p.lines, files: p.files, dedupKey: entry.key, project: project)
-        }
-        return (events, samples)
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {
@@ -351,7 +512,7 @@ final class StatsEngine: @unchecked Sendable {
     // MARK: Aggregation
 
     func refresh(now: Date = Date()) -> CodeStats {
-        let (events, latency) = collect()
+        let (events, latency, fileDays) = collect(now: now)
 
         let todayStart = cal.startOfDay(for: now)
         // Week starts on the locale's first weekday (Mon in ES/EU, Sun in US…).
@@ -362,9 +523,8 @@ final class StatsEngine: @unchecked Sendable {
 
         var today = TodayStats()
         var todayFiles = Set<String>()
-        var modelTokens: [String: Int] = [:]
         var week = WeekStats()
-        var activeDays = Set<String>()
+        let activeDays = fileDays          // every day with activity, all history (streak)
         let fiveHourStart = now.addingTimeInterval(-5 * 3600)
         var byDay: [String: (tokens: Int, cost: Double)] = [:]
         var fiveHourByModel: [String: ModelUse] = [:]
@@ -392,7 +552,6 @@ final class StatsEngine: @unchecked Sendable {
                 weekByProject[ev.project, default: ModelUse()].tokens += ev.tokens
                 weekByProject[ev.project, default: ModelUse()].cost += ev.cost
             }
-            activeDays.insert(ev.dayKey)   // all history: the streak isn't capped at 30 days
             if now.timeIntervalSince(ev.ts) <= dayWindow {
                 var d = byDay[ev.dayKey] ?? (0, 0)
                 d.tokens += ev.tokens; d.cost += ev.cost
@@ -405,15 +564,11 @@ final class StatsEngine: @unchecked Sendable {
                 today.cost += ev.cost
                 today.lines += ev.lines
                 for f in ev.files { todayFiles.insert(f) }
-                modelTokens[ev.model, default: 0] += ev.tokens
                 todayByModel[shortModel, default: ModelUse()].tokens += ev.tokens
                 todayByModel[shortModel, default: ModelUse()].cost += ev.cost
             }
         }
         today.files = todayFiles.count
-        if let top = modelTokens.max(by: { $0.value < $1.value }) {
-            today.topModel = Pricing.shortName(top.key)
-        }
 
         // Streak: consecutive local days with activity, counting back from today.
         // Today is still in progress, so a day with no activity YET shouldn't

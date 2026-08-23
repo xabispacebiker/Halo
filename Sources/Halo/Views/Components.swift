@@ -26,7 +26,7 @@ struct ProgressRing: View {
                 Text("\(Int(clamped.rounded()))%")
                     .font(.serifNumber(size * 0.27))
                     .foregroundStyle(Theme.ringColor(clamped))
-                Text("used")
+                Text(L.t("used"))
                     .font(.system(size: size * 0.12, weight: .medium))
                     .foregroundStyle(Theme.muted)
             }
@@ -210,7 +210,7 @@ enum Format {
     static func countdown(_ raw: String?) -> String {
         guard let raw, !raw.isEmpty else { return "—" }
         // ISO date → relative; otherwise show the scraped string verbatim.
-        if raw.first == "2", let date = ISO8601DateFormatter().date(from: raw)
+        if raw.first == "2", let date = Format.iso8601Plain.date(from: raw)
             ?? iso8601Frac.date(from: raw) {
             let diff = date.timeIntervalSinceNow
             if diff <= 0 { return L.t("soon") }
@@ -224,11 +224,14 @@ enum Format {
     private static let iso8601Frac: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
     }()
+    static let iso8601Plain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f
+    }()
 
     // 0 → "—" so an empty value reads as "no data yet", not as a broken zero.
     static func tokens(_ n: Int) -> String {
         if n == 0 { return "—" }
-        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
+        if n >= 999_500 { return String(format: "%.1fM", Double(n) / 1_000_000) }   // else 999.5K+ rounds to "1000K"
         if n >= 1_000 { return "\(Int((Double(n) / 1000).rounded()))K" }
         return "\(n)"
     }
@@ -262,5 +265,19 @@ enum Format {
         if s < 60 { return L.t("%ds ago", s) }
         if s < 3600 { return L.t("%dm ago", s / 60) }
         return L.t("%dh ago", s / 3600)
+    }
+}
+
+// Inline chart legend: a coloured line swatch + dot, then a label.
+struct TrendLegend: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: 4) {
+            ZStack {
+                Capsule().fill(Theme.trendLine).frame(width: 13, height: 2)
+                Circle().fill(Theme.trendLine).frame(width: 4, height: 4)
+            }.frame(width: 13)
+            Text(text).font(.system(size: 9)).foregroundStyle(Theme.muted)
+        }
     }
 }

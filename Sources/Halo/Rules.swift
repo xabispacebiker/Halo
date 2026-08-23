@@ -16,15 +16,15 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .sessionPct: return "5-hour session %"
-        case .weeklyPct:  return "Weekly limit %"
-        case .weeklyModelPct: return "Weekly limit % (model)"
-        case .tokensSession: return "Tokens (5h session)"
-        case .tokensToday:   return "Tokens today"
-        case .tokensWeek:    return "Tokens this week"
-        case .costSession:   return "Est. cost (5h session)"
-        case .costToday:     return "Est. cost today"
-        case .costWeek:      return "Est. cost this week"
+        case .sessionPct: return L.t("5-hour session %")
+        case .weeklyPct:  return L.t("Weekly limit %")
+        case .weeklyModelPct: return L.t("Weekly limit % (model)")
+        case .tokensSession: return L.t("Tokens (5h session)")
+        case .tokensToday:   return L.t("Tokens today")
+        case .tokensWeek:    return L.t("Tokens this week")
+        case .costSession:   return L.t("Est. cost (5h session)")
+        case .costToday:     return L.t("Est. cost today")
+        case .costWeek:      return L.t("Est. cost this week")
         }
     }
 
@@ -100,7 +100,6 @@ final class RulesStore: ObservableObject {
 
     func add() { rules.append(Rule()); save() }
     func remove(_ id: UUID) { rules.removeAll { $0.id == id }; save() }
-    func binding(for id: UUID) -> Int? { rules.firstIndex { $0.id == id } }
 }
 
 // ── Evaluator ──────────────────────────────────────────────────────────────────
@@ -176,13 +175,13 @@ final class NotificationEngine {
 
     private func notify(_ rule: Rule, value: Double, currency: Currency) {
         guard isAppBundled else { return } // UN APIs crash without a bundle (Xcode Run)
-        let who = rule.metric.supportsModel ? (rule.model ?? "all models") : ""
+        let who = rule.metric.supportsModel ? (rule.model?.capitalized ?? L.t("all models")) : ""
         let valStr = display(rule.metric, value, currency: currency)
         let limStr = display(rule.metric, rule.threshold, currency: currency)
-        let title = rule.metric.isAccount ? "Claude \(rule.metric.title)" : "Halo: \(rule.metric.title)"
+        let title = rule.metric.isAccount ? "Claude · \(rule.metric.title)" : "Halo · \(rule.metric.title)"
         let body  = who.isEmpty
-            ? "Reached \(valStr) (alert at \(limStr))."
-            : "\(who) reached \(valStr) (alert at \(limStr))."
+            ? L.t("Reached %@ (alert at %@).", valStr, limStr)
+            : L.t("%@ reached %@ (alert at %@).", who, valStr, limStr)
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

@@ -56,13 +56,19 @@ final class APIUsageMonitor: ObservableObject {
         }
     }
 
-    func setKey(_ raw: String) {
+    @Published var saveFailed = false   // Keychain refused to store the key
+
+    // True if the key was stored; false if the Keychain refused it.
+    @discardableResult
+    func setKey(_ raw: String) -> Bool {
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
-        Keychain.save(key)
+        guard !key.isEmpty else { return false }
+        guard Keychain.save(key) else { saveFailed = true; return false }
+        saveFailed = false
         hasKey = true
         authFailed = false
         start()
+        return true
     }
 
     func clearKey() {
@@ -149,8 +155,18 @@ final class APIUsageMonitor: ObservableObject {
 
     private enum APIError: Error, Equatable { case auth, http }
 
+    // Ephemeral: no disk cache/cookies, so a request carrying the Admin key is
+    // never written to URLCache's Cache.db.
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.urlCache = nil
+        return URLSession(configuration: c)
+    }()
+
     private func request(_ url: URL, key: String) -> URLRequest {
         var r = URLRequest(url: url)
+        r.cachePolicy = .reloadIgnoringLocalCacheData
         r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         r.setValue(key, forHTTPHeaderField: "x-api-key")
         r.setValue("Halo/1.0 (https://github.com/xabispacebiker/Halo)", forHTTPHeaderField: "User-Agent")
@@ -173,7 +189,7 @@ final class APIUsageMonitor: ObservableObject {
             if let page { items.append(.init(name: "page", value: page)) }
             comps.queryItems = items
 
-            let (raw, resp) = try await URLSession.shared.data(for: request(comps.url!, key: key))
+            let (raw, resp) = try await Self.session.data(for: request(comps.url!, key: key))
             if let http = resp as? HTTPURLResponse {
                 if http.statusCode == 401 || http.statusCode == 403 { throw APIError.auth }
                 guard (200..<300).contains(http.statusCode) else { throw APIError.http }

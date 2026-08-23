@@ -18,12 +18,15 @@ enum Keychain {
          kSecAttrAccount as String: account]
     }
 
-    static func save(_ value: String) {
+    // False if the item couldn't be stored (e.g. the user denied the keychain
+    // prompt) — callers must not claim the key is saved in that case.
+    @discardableResult
+    static func save(_ value: String) -> Bool {
         SecItemDelete(base as CFDictionary)
         var add = base
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     static func read() -> String? {

@@ -18,6 +18,7 @@ func loadBarImage() -> NSImage {
 }
 
 struct RootView: View {
+    private static let appImage = loadAppImage()   // decoded once, not per body pass
     @EnvironmentObject var state: AppState
 
     var body: some View {
@@ -39,7 +40,7 @@ struct RootView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(nsImage: loadAppImage())
+            Image(nsImage: Self.appImage)
                 .resizable().interpolation(.high)
                 .frame(width: 22, height: 22)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -81,9 +82,9 @@ struct RootView: View {
                 get: { state.currencyOverride ?? "system" },
                 set: { state.setCurrencyOverride($0 == "system" ? nil : $0) })) {
                 Text(L.t("System") + " (\(Locale.current.currency?.identifier ?? "USD"))").tag("system")
-                Text("US Dollar ($)").tag("USD")
-                Text("Euro (€)").tag("EUR")
-                Text("Pound (£)").tag("GBP")
+                ForEach(["USD", "EUR", "GBP"], id: \.self) { code in
+                    Text(currencyName(code)).tag(code)
+                }
             }
             Toggle(L.t("Launch at login"), isOn: Binding(
                 get: { LaunchAtLogin.isEnabled },
@@ -175,4 +176,12 @@ struct RootView: View {
             .padding(.vertical, 7)
         }
     }
+}
+
+// "Euro (€)", "US Dollar ($)"… in the user's language, from the locale.
+func currencyName(_ code: String) -> String {
+    let name = Locale.current.localizedString(forCurrencyCode: code) ?? code
+    let f = NumberFormatter(); f.numberStyle = .currency; f.currencyCode = code
+    let symbol = f.currencySymbol ?? code
+    return "\(name.prefix(1).uppercased() + name.dropFirst()) (\(symbol))"
 }

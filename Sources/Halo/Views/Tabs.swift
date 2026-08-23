@@ -95,6 +95,7 @@ struct SwipeCarousel<Page: View>: View {
     @ViewBuilder let page: (String) -> Page
 
     @State private var index = 0
+    @State private var selected: String? = nil   // page identity survives re-sorting
     @State private var dragX: CGFloat = 0
 
     var body: some View {
@@ -109,7 +110,7 @@ struct SwipeCarousel<Page: View>: View {
                             Circle().fill(i == index ? Theme.accent : Theme.border)
                                 .frame(width: 6, height: 6)
                                 .contentShape(Rectangle())
-                                .onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { index = i } }
+                                .onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { index = i; selected = names[i] } }
                         }
                     }
                 }
@@ -137,7 +138,7 @@ struct SwipeCarousel<Page: View>: View {
                             var ni = index
                             if v.translation.width < -threshold { ni = min(names.count - 1, index + 1) }
                             else if v.translation.width > threshold { ni = max(0, index - 1) }
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { index = ni; dragX = 0 }
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { index = ni; selected = names[ni]; dragX = 0 }
                         }
                 )
             }
@@ -145,7 +146,11 @@ struct SwipeCarousel<Page: View>: View {
             .clipped()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: names) { _, new in if index >= new.count { index = max(0, new.count - 1) } }
+        .onChange(of: names) { _, new in
+            // Follow the page the user was on by name (the list re-sorts by usage).
+            if let sel = selected, let i = new.firstIndex(of: sel) { index = i }
+            else if index >= new.count { index = max(0, new.count - 1) }
+        }
     }
 }
 
@@ -168,6 +173,11 @@ struct WeeklyByModelCard: View {
     }
 
     var body: some View {
+        let names = self.names
+        if names.isEmpty { EmptyView() } else { card(names) }
+    }
+
+    private func card(_ names: [String]) -> some View {
         SwipeCarousel(title: L.t("WEEKLY BY MODEL"), names: names) { name in
             let use = local[name] ?? ModelUse()
             let pct = accountPct[name]?.utilization
@@ -371,7 +381,7 @@ struct CodeView: View {
             SectionLabel(text: L.t("Today"))
             if t.tokens > 0 {
                 GroupedRows {
-                    StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(t.tokens), emphasised: true)
+                    StatRow(icon: "bolt.fill", name: L.t("Tokens"), value: Format.tokens(t.tokens), emphasised: true)
                     StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(t.cost), emphasised: true,
                             help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
                     StatRow(icon: "pencil.line", name: L.t("Lines written"), value: Format.count(t.lines, active: t.tokens > 0), emphasised: true)
@@ -383,7 +393,7 @@ struct CodeView: View {
             SectionLabel(text: L.t("This Week")).padding(.top, 2)
             if w.tokens > 0 {
                 GroupedRows {
-                    StatRow(icon: "bolt.fill", name: "Tokens", value: Format.tokens(w.tokens), emphasised: true)
+                    StatRow(icon: "bolt.fill", name: L.t("Tokens"), value: Format.tokens(w.tokens), emphasised: true)
                     StatRow(icon: "creditcard", name: L.t("Est. API cost"), value: c.format(w.cost), emphasised: true,
                             help: L.t("Estimate at Claude's API list prices — not your subscription bill."))
                     StatRow(icon: "cpu", name: L.t("Top model"), value: weekTop?.capitalized ?? "—", emphasised: true)
@@ -418,7 +428,7 @@ struct TrendsView: View {
 
     private var data: [TrendPoint] { state.trendsRange30 ? state.code.trends30 : state.code.trends7 }
     private var todayKey: String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
@@ -506,15 +516,7 @@ struct TrendsView: View {
     }
 
     // Small inline legend: a coloured line swatch + dot, then a label.
-    private func legend(_ text: String) -> some View {
-        HStack(spacing: 4) {
-            ZStack {
-                Capsule().fill(Theme.trendLine).frame(width: 13, height: 2)
-                Circle().fill(Theme.trendLine).frame(width: 4, height: 4)
-            }.frame(width: 13)
-            Text(text).font(.system(size: 9)).foregroundStyle(Theme.muted)
-        }
-    }
+    private func legend(_ text: String) -> some View { TrendLegend(text: text) }
 
     // Vertical bars per project (matches the cost chart), with a cumulative-share
     // (Pareto) line climbing #1 → onward: how much of the week the top projects
@@ -535,7 +537,7 @@ struct TrendsView: View {
                 legend(L.t("cumulative %"))
                 Spacer()
                 if let last = pareto.last, last > 0 {
-                    Text("top \(items.count) = \(Int((last * 100).rounded()))%")
+                    Text(L.t("top %d = %d%%", items.count, Int((last * 100).rounded())))
                         .font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.muted)
                 }
             }.padding(.top, 4)
@@ -639,7 +641,11 @@ struct BarChart: View {
         let ceilShown = max(step, (shownMax / step).rounded(.up) * step)
         let ceilUSD = ceilShown / rate                               // back to USD for heights
         let ticks = stride(from: step, through: ceilShown + step * 0.001, by: step).map { $0 }
-        let axisDec = step >= 1 ? 0 : (step >= 0.1 ? 1 : 2)
+        let axisDec: Int = {            // decimals the step actually needs
+            var d = 0, s = step
+            while s < 0.999, d < 4 { s *= 10; d += 1 }
+            return d
+        }()
         // Centered 3-point moving average → a smooth trend line over the bars.
         let trend: [Double] = costs.indices.map { i in
             let lo = max(0, i - 1), hi = min(costs.count - 1, i + 1)
@@ -664,7 +670,7 @@ struct BarChart: View {
                                 .fill(p.date == todayKey ? Theme.accent : Theme.accentSoft)
                                 .frame(height: p.cost > 0 ? max(3, geo.size.height * CGFloat(p.cost / ceilUSD)) : 2)
                                 .frame(maxWidth: .infinity)
-                                .help(currency.format(p.cost, decimals: 2))
+                                .help("\(p.date) · \(currency.format(p.cost, decimals: 2))")
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

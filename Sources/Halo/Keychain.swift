@@ -41,5 +41,11 @@ enum Keychain {
 
     static func delete() { SecItemDelete(base as CFDictionary) }
 
-    static var hasKey: Bool { read() != nil }
+    // Existence only — never returns the secret, so it can't trigger the
+    // keychain permission dialog (unlike read()).
+    static var hasKey: Bool {
+        var q = base
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
+    }
 }

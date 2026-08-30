@@ -52,7 +52,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "▸ Signing (ad-hoc)…"
+echo "▸ Signing…"
 # dist/ sits under a file provider (iCloud/Drive) that RE-STAMPS
 # com.apple.FinderInfo / fileprovider xattrs the instant a file is created
 # there. codesign rejects them ("resource fork / Finder information") and they
@@ -65,7 +65,19 @@ ditto --noextattr --noqtn "$OUT" "$SIGNED"
 # actually sticks here (unlike dist/). Guarantees no Finder-info / resource-fork
 # detritus survives to codesign, which rejects it hard ("…detritus not allowed").
 xattr -cr "$SIGNED" 2>/dev/null || true
-codesign --force --deep --sign - "$SIGNED" >/dev/null
+# Prefer a STABLE identity: the keychain ties "always allow" to the signer, and
+# an ad-hoc signature changes on every build → the permission dialog returns
+# after each reinstall. Override with HALO_SIGN_ID; falls back to ad-hoc ("-").
+SIGN_ID="${HALO_SIGN_ID:-}"
+if [[ -z "$SIGN_ID" ]]; then
+  IDS=$(security find-identity -v -p codesigning 2>/dev/null)
+  # Developer ID first (long-lived), then Apple Development (yearly).
+  SIGN_ID=$(awk -F'"' '/Developer ID Application/{print $2; exit}' <<<"$IDS")
+  [[ -z "$SIGN_ID" ]] && SIGN_ID=$(awk -F'"' '/Apple Development/{print $2; exit}' <<<"$IDS")
+fi
+SIGN_ID="${SIGN_ID:--}"
+[[ "$SIGN_ID" == "-" ]] && echo "  (ad-hoc signature — no identity found)" || echo "  signing as: $SIGN_ID"
+codesign --force --deep --sign "$SIGN_ID" "$SIGNED" >/dev/null
 codesign --verify --verbose=1 "$SIGNED" 2>&1 | tail -1
 
 # Put the SIGNED bundle back in dist/ — the seal is already computed, so the

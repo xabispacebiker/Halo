@@ -113,6 +113,9 @@ final class AppState: ObservableObject {
         guard m != usageMode else { return }
         usageMode = m
         selectedTab = tabs.first ?? .usage
+        // The Admin key is only read once the user actually enters API mode —
+        // reading it at launch popped the keychain dialog on every session.
+        if m == .api { apiUsage.start() }
     }
 
     func start() {
@@ -128,7 +131,8 @@ final class AppState: ObservableObject {
         }
         usage.onUsage = { [weak self] _ in self?.evaluateRules() }
         usage.start()
-        apiUsage.start()
+        // apiUsage starts lazily from setMode(.api): it reads the Admin key from
+        // the keychain, and that shouldn't happen while in subscription mode.
     }
 
     // nil = follow the system currency; otherwise force an ISO code.

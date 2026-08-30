@@ -293,6 +293,24 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             guard !name.isEmpty, !surfaceKeys.contains(name), let b = bucket(key) else { continue }
             weeklyByModel[name] = b
         }
+        // The modern shape: per-model weekly limits arrive as SCOPED entries in
+        // the `limits` array — e.g. {"kind":"weekly_scoped","percent":87,
+        // "scope":{"model":{"display_name":"Fable"}}} — while the legacy
+        // seven_day_<model> buckets stay null. Keyed by the short family name
+        // ("fable") so it lines up with the local per-model stats.
+        if let limits = json["limits"] as? [[String: Any]] {
+            for l in limits {
+                guard (l["group"] as? String) == "weekly",
+                      let scope = l["scope"] as? [String: Any],
+                      let model = scope["model"] as? [String: Any] else { continue }
+                let rawName = (model["display_name"] as? String) ?? (model["id"] as? String) ?? ""
+                guard !rawName.isEmpty else { continue }
+                let pct = (l["percent"] as? NSNumber).map { Int($0.doubleValue.rounded()) }
+                let reset = l["resets_at"] as? String
+                guard pct != nil || reset != nil else { continue }
+                weeklyByModel[Pricing.shortName(rawName.lowercased())] = UsageBucket(utilization: pct, resetsAt: reset)
+            }
+        }
         return UsageData(fiveHour: fh, sevenDay: sd, extra: extra, weeklyByModel: weeklyByModel)
     }
 

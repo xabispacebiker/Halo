@@ -10,7 +10,7 @@ import Foundation
 //
 // Why a dictionary instead of .strings/.xcstrings: this is a SwiftPM executable
 // packaged by hand into a .app. SwiftUI's automatic Text(key) localization reads
-// Bundle.main, but our resources live in Bundle.module — the mismatch makes the
+// Bundle.main, but our resources live in a SwiftPM bundle (see HaloResources) — the mismatch makes the
 // "official" path fragile. A code table works identically in `swift run` and in
 // the bundled app, and adding a language is just one more dictionary.
 enum L {

@@ -6,13 +6,13 @@ import SwiftUI
 import AppKit
 
 func loadAppImage() -> NSImage {
-    if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "png"),
+    if let url = HaloResources.url(forResource: "AppIcon", withExtension: "png"),
        let img = NSImage(contentsOf: url) { return img }
     return NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil) ?? NSImage()
 }
 
 func loadBarImage() -> NSImage {
-    if let url = Bundle.module.url(forResource: "BarIcon", withExtension: "png"),
+    if let url = HaloResources.url(forResource: "BarIcon", withExtension: "png"),
        let img = NSImage(contentsOf: url) { return img }
     return NSImage(systemSymbolName: "circle.dashed", accessibilityDescription: nil) ?? NSImage()
 }

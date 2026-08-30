@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             StatsEngine.dumpAndExit()
         }
         NSApp.setActivationPolicy(.accessory) // menubar only, no Dock icon
-        if let icns = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
+        if let icns = HaloResources.url(forResource: "AppIcon", withExtension: "icns"),
            let dockImg = NSImage(contentsOf: icns) {
             NSApp.applicationIconImage = dockImg // used by notifications
         }

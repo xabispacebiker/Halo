@@ -62,6 +62,11 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
     // "Sign in" button does. (Auto-opening from a poll used to loop: open →
     // see the same stale cookie → close → fail → open…, stealing focus each time.)
     private var authFailures = 0
+    // Last seen weekly figures, to log reset events: a big drop in the counter
+    // is either a scheduled rollover (the reset date moves) or a server-side
+    // clear (date unchanged) — worth recording, it's invisible afterwards.
+    private var lastWeeklyPct: Int?
+    private var lastWeeklyReset: String?
     private static let authFailuresToExpire = 3
     private static let loginOfferedKey = "loginOffered"   // first run: open sign-in once
 
@@ -229,6 +234,7 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 return
             }
             self.authFailures = 0
+            self.noteWeeklyReset(parsed)
             self.usage = parsed
             self.hasSession = true
             self.lastUpdated = Date()
@@ -238,6 +244,21 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 .sorted().joined(separator: " ")
             self.log("poll OK: 5h=\(parsed.fiveHour?.utilization.map(String.init) ?? "—")% 7d=\(parsed.sevenDay?.utilization.map(String.init) ?? "—")% | models: \(models.isEmpty ? "none" : models)")
         }
+    }
+
+    // Log when the weekly counter drops sharply: `window moved` = the normal
+    // rollover, `window unchanged` = the allowance was cleared server-side
+    // ahead of schedule.
+    private func noteWeeklyReset(_ parsed: UsageData) {
+        let pct = parsed.sevenDay?.utilization
+        let reset = parsed.sevenDay?.resetsAt
+        defer { lastWeeklyPct = pct ?? lastWeeklyPct; lastWeeklyReset = reset ?? lastWeeklyReset }
+        guard let pct, let old = lastWeeklyPct, pct + 10 < old else { return }
+        let moved = (reset ?? "") != (lastWeeklyReset ?? "")
+        let models = parsed.weeklyByModel
+            .map { "\($0.key)=\($0.value.utilization.map(String.init) ?? "?")%" }
+            .sorted().joined(separator: " ")
+        log("weekly reset: 7d \(old)% → \(pct)% — window \(moved ? "moved" : "unchanged") (resets \(reset ?? "—")); models: \(models.isEmpty ? "none" : models)")
     }
 
     private func noteAuthFailure(_ what: String) {

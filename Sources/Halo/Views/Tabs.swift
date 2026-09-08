@@ -159,17 +159,22 @@ struct WeeklyByModelCard: View {
     let local: [String: ModelUse]           // local tokens/cost per model this week
     let currency: Currency
 
-    // Models to show: those used this week in Claude Code (busiest first), plus
-    // any the account reports a weekly-limit % for but that you haven't touched
-    // in Code (e.g. used only on claude.ai — Fable, etc.).
+    // Models to show, MOST CONSTRAINED FIRST: whatever the account reports a
+    // weekly-limit % for leads (highest % first) — that's the ceiling you'll
+    // actually hit, so it shouldn't be hidden behind the busiest model. Then
+    // the rest by tokens used this week. Includes models you haven't touched
+    // in Claude Code (e.g. used only on claude.ai).
     private var names: [String] {
-        let used = local.filter { $0.value.tokens > 0 }
-                        .sorted { $0.value.tokens > $1.value.tokens }
-                        .map(\.key)
-        let accountOnly = accountPct.keys
-            .filter { !used.contains($0) && accountPct[$0]?.utilization != nil }
-            .sorted { (accountPct[$0]?.utilization ?? 0) > (accountPct[$1]?.utilization ?? 0) }
-        return used + accountOnly
+        let candidates = Set(local.filter { $0.value.tokens > 0 }.keys)
+            .union(accountPct.filter { $0.value.utilization != nil }.keys)
+        return candidates.sorted { a, b in
+            let pa = accountPct[a]?.utilization, pb = accountPct[b]?.utilization
+            if let pa, let pb, pa != pb { return pa > pb }       // both capped → tighter first
+            if (pa == nil) != (pb == nil) { return pa != nil }   // capped before uncapped
+            let ta = local[a]?.tokens ?? 0, tb = local[b]?.tokens ?? 0
+            if ta != tb { return ta > tb }
+            return a < b                                         // deterministic tiebreak
+        }
     }
 
     var body: some View {

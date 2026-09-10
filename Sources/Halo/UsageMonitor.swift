@@ -66,6 +66,7 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
     // is either a scheduled rollover (the reset date moves) or a server-side
     // clear (date unchanged) — worth recording, it's invisible afterwards.
     private var lastWeeklyPct: Int?
+    private var lastSeverityKey: String?
     private var lastWeeklyReset: String?
     private static let authFailuresToExpire = 3
     private static let loginOfferedKey = "loginOffered"   // first run: open sign-in once
@@ -235,6 +236,7 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             }
             self.authFailures = 0
             self.noteWeeklyReset(parsed)
+            self.noteLimitSeverity(json)
             self.usage = parsed
             self.hasSession = true
             self.lastUpdated = Date()
@@ -259,6 +261,30 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             .map { "\($0.key)=\($0.value.utilization.map(String.init) ?? "?")%" }
             .sorted().joined(separator: " ")
         log("weekly reset: 7d \(old)% → \(pct)% — window \(moved ? "moved" : "unchanged") (resets \(reset ?? "—")); models: \(models.isEmpty ? "none" : models)")
+    }
+
+    // Log the server's own verdict per limit (`severity`, `is_active`) whenever
+    // it changes. Claude's "approaching your limit" banners key off this, and it
+    // tracks PACE, not just the raw percentage — so it explains warnings the
+    // percentages alone don't. Keyed on severity/active only, so percentage
+    // ticks don't spam the log.
+    private func noteLimitSeverity(_ json: [String: Any]) {
+        guard let limits = json["limits"] as? [[String: Any]] else { return }
+        func name(_ l: [String: Any]) -> String {
+            let kind = l["kind"] as? String ?? "?"
+            let model = ((l["scope"] as? [String: Any])?["model"] as? [String: Any])?["display_name"] as? String
+            return model.map { "\(kind)[\($0)]" } ?? kind
+        }
+        let key = limits.map { "\(name($0))|\($0["severity"] as? String ?? "")|\(($0["is_active"] as? Bool) == true)" }
+                        .joined(separator: ",")
+        guard key != lastSeverityKey else { return }
+        lastSeverityKey = key
+        let detail = limits.map { l -> String in
+            let pct = (l["percent"] as? NSNumber).map { "\($0.intValue)%" } ?? "?"
+            let active = (l["is_active"] as? Bool) == true ? " active" : ""
+            return "\(name(l))=\(pct) \(l["severity"] as? String ?? "?")\(active)"
+        }.joined(separator: " · ")
+        log("limits: \(detail)")
     }
 
     private func noteAuthFailure(_ what: String) {

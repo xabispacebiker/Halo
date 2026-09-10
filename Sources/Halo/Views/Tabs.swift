@@ -37,10 +37,11 @@ struct UsageView: View {
         // (slower) local data finally lands — a visible jump on every launch.
         if let u = state.usage.usage, state.statsLoaded {
             VStack(spacing: 10) {
-                if let fh = u.fiveHour { UsageCard(title: L.t("Session · 5-Hour"), bucket: fh) }
-                if let sd = u.sevenDay { UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd) }
+                if let fh = u.fiveHour { UsageCard(title: L.t("Session · 5-Hour"), bucket: fh, window: Pace.session) }
+                if let sd = u.sevenDay { UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd, window: Pace.weekly) }
                 if !state.code.weekByModel.isEmpty || !u.weeklyByModel.isEmpty {
-                    WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel, currency: state.currency)
+                    WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel,
+                                      currency: state.currency, weeklyReset: u.sevenDay?.resetsAt)
                 }
                 if let ex = u.extra { ExtraUsageCard(extra: ex) }
             }
@@ -55,13 +56,25 @@ struct UsageView: View {
 struct UsageCard: View {
     let title: String
     let bucket: UsageBucket
+    var window: TimeInterval? = nil   // the limit's window length → enables the run-out projection
+
+    // When the limit hits 100% at the average pace since it last reset — only
+    // if that's before the reset (see Pace).
+    private var runOut: Date? {
+        guard let window, let pct = bucket.utilization, let reset = Pace.date(bucket.resetsAt) else { return nil }
+        return Pace.runOut(pct: pct, resetsAt: reset, window: window)
+    }
 
     var body: some View {
         let pct = Double(bucket.utilization ?? 0)
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                .foregroundStyle(Theme.muted)
+            HStack(spacing: 6) {
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 6)
+                if let runOut { RunOutBadge(date: runOut) }
+            }
             HStack(spacing: 14) {
                 ProgressRing(pct: pct, size: 84)
                 VStack(spacing: 7) {
@@ -158,6 +171,13 @@ struct WeeklyByModelCard: View {
     let accountPct: [String: UsageBucket]   // account weekly % per model (opus/sonnet…)
     let local: [String: ModelUse]           // local tokens/cost per model this week
     let currency: Currency
+    var weeklyReset: String? = nil          // shared weekly window, for model limits without their own reset
+
+    private func runOut(_ name: String) -> Date? {
+        guard let b = accountPct[name], let pct = b.utilization,
+              let reset = Pace.date(b.resetsAt) ?? Pace.date(weeklyReset) else { return nil }
+        return Pace.runOut(pct: pct, resetsAt: reset, window: Pace.weekly)
+    }
 
     // Models to show, MOST CONSTRAINED FIRST: whatever the account reports a
     // weekly-limit % for leads (highest % first) — that's the ceiling you'll
@@ -193,6 +213,8 @@ struct WeeklyByModelCard: View {
                         Text(L.t("%d%% limit", pct)).font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.ringColor(Double(pct)))
                     }
+                    Spacer(minLength: 6)
+                    if let out = runOut(name) { RunOutBadge(date: out) }
                 }
                 if use.tokens > 0 {
                     Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)

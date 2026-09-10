@@ -281,3 +281,16 @@ struct TrendLegend: View {
         }
     }
 }
+
+// "se agota vie, 11:16": when a limit hits 100% at the average pace since it
+// last reset. Only rendered when that happens before the reset (see Pace).
+struct RunOutBadge: View {
+    let date: Date
+    var body: some View {
+        Text(L.t("runs out %@", Pace.label(date)))
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Theme.ringHigh)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .help(L.t("At the average pace since the last reset"))
+    }
+}

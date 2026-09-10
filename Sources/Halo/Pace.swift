@@ -1,0 +1,69 @@
+// Halo — Claude metrics for macOS.  Copyright (C) 2026 Xabi Spacebiker.
+// Licensed under the GNU General Public License v3 or later. This program comes
+// with ABSOLUTELY NO WARRANTY. See <https://www.gnu.org/licenses/> for details.
+
+import Foundation
+
+// Usage-pace projection: at the average pace since a limit's window opened,
+// when does it hit 100%? Surfaced only when that's BEFORE the reset — the
+// actionable case ("you'll run out Friday; it resets Wednesday").
+//
+// Average since the window start, not a recent-burst slope, on purpose: it is
+// stateless (survives relaunches, needs no sample history) and doesn't swing
+// with every message. It under-reacts to "idle for days, then a heavy burst";
+// the percentage chip still shows that.
+enum Pace {
+    static let session: TimeInterval = 5 * 3600
+    static let weekly: TimeInterval = 7 * 24 * 3600
+
+    /// Projected moment the limit reaches 100%, or nil when there's nothing
+    /// meaningful to say: under 5% used, already capped, too early in the
+    /// window to extrapolate, past the reset, or it won't run out before it.
+    static func runOut(pct: Int, resetsAt: Date, window: TimeInterval, now: Date = Date()) -> Date? {
+        guard pct >= 5, pct < 100, now < resetsAt else { return nil }
+        let start = resetsAt.addingTimeInterval(-window)
+        let elapsed = now.timeIntervalSince(start)
+        // A couple of messages right after a reset would extrapolate to
+        // "runs out tonight" — wait for a little signal (≈4 h of a week).
+        guard elapsed >= window * 0.025 else { return nil }
+        let out = start.addingTimeInterval(elapsed * 100 / Double(pct))
+        return out < resetsAt ? out : nil
+    }
+
+    /// resets_at as claude.ai sends it, e.g. "2026-09-16T18:00:00.353232+00:00".
+    static func date(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return isoFrac.date(from: raw) ?? isoPlain.date(from: raw)
+    }
+
+    /// "hoy 23:00" · "mañana 11:16" · "sáb, 3:44" — localized, 12/24 h per locale.
+    /// `locale` is for tests; nil uses the cached formatters for the user's locale.
+    static func label(_ d: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale? = nil) -> String {
+        let time = locale.map { formatter("jmm", $0, calendar) } ?? timeFormatter
+        if calendar.isDate(d, inSameDayAs: now) {
+            return L.t("today") + " " + time.string(from: d)
+        }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(d, inSameDayAs: next) {
+            return L.t("tomorrow") + " " + time.string(from: d)
+        }
+        return (locale.map { formatter("EEEjmm", $0, calendar) } ?? weekdayTimeFormatter).string(from: d)
+    }
+
+    // MARK: formatters
+
+    private static let isoFrac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let isoPlain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f
+    }()
+    private static func formatter(_ template: String, _ locale: Locale, _ calendar: Calendar) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = calendar.timeZone
+        f.setLocalizedDateFormatFromTemplate(template)
+        return f
+    }
+    private static let timeFormatter = formatter("jmm", .current, .current)
+    private static let weekdayTimeFormatter = formatter("EEEjmm", .current, .current)
+}

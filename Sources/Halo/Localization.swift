@@ -38,7 +38,8 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
-            "would run out %@": "se agotaría %@",
+            "would run out in %@": "se agotaría en %@",
+            "Would run out in": "Se agotaría en",
             "today": "hoy",
             "tomorrow": "mañana",
             "At the average pace since the last reset": "Al ritmo medio desde el último reinicio",
@@ -114,7 +115,8 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
-            "would run out %@": "serait épuisé %@",
+            "would run out in %@": "serait épuisé dans %@",
+            "Would run out in": "Serait épuisé dans",
             "today": "aujourd'hui",
             "tomorrow": "demain",
             "At the average pace since the last reset": "Au rythme moyen depuis la dernière réinitialisation",
@@ -190,7 +192,8 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
-            "would run out %@": "wäre aufgebraucht %@",
+            "would run out in %@": "wäre aufgebraucht in %@",
+            "Would run out in": "Wäre aufgebraucht in",
             "today": "heute",
             "tomorrow": "morgen",
             "At the average pace since the last reset": "Beim durchschnittlichen Tempo seit dem letzten Reset",
@@ -267,7 +270,8 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
-            "would run out %@": "si esaurirebbe %@",
+            "would run out in %@": "si esaurirebbe tra %@",
+            "Would run out in": "Si esaurirebbe tra",
             "today": "oggi",
             "tomorrow": "domani",
             "At the average pace since the last reset": "Al ritmo medio dall'ultimo azzeramento",
@@ -343,7 +347,8 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
-            "would run out %@": "esgotaria %@",
+            "would run out in %@": "esgotaria em %@",
+            "Would run out in": "Esgotaria em",
             "today": "hoje",
             "tomorrow": "amanhã",
             "At the average pace since the last reset": "Ao ritmo médio desde o último reinício",

@@ -210,23 +210,10 @@ enum Format {
     static func countdown(_ raw: String?) -> String {
         guard let raw, !raw.isEmpty else { return "—" }
         // ISO date → relative; otherwise show the scraped string verbatim.
-        if raw.first == "2", let date = Format.iso8601Plain.date(from: raw)
-            ?? iso8601Frac.date(from: raw) {
-            let diff = date.timeIntervalSinceNow
-            if diff <= 0 { return L.t("soon") }
-            let h = Int(diff) / 3600, m = (Int(diff) % 3600) / 60
-            if h >= 24 { return "\(h / 24)d \(h % 24)h" }
-            return h > 0 ? "\(h)h \(m)m" : "\(m)m"
-        }
+        if raw.first == "2", let date = Pace.date(raw) { return Pace.countdown(to: date) }
         return raw
     }
 
-    private static let iso8601Frac: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
-    }()
-    static let iso8601Plain: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f
-    }()
 
     // 0 → "—" so an empty value reads as "no data yet", not as a broken zero.
     static func tokens(_ n: Int) -> String {
@@ -282,15 +269,16 @@ struct TrendLegend: View {
     }
 }
 
-// "se agotaría vie, 11:16": when a limit would hit 100% at the average pace since
-// it last reset — conditional on purpose: it's a projection, not a certainty. Only rendered when that happens before the reset (see Pace).
+// "se agotaría en 1d 2h": when a limit would hit 100% at the average pace since
+// it last reset — conditional on purpose (a projection, not a certainty) and
+// relative like "Resets in". The absolute moment is in the tooltip. Only rendered when that happens before the reset (see Pace).
 struct RunOutBadge: View {
     let date: Date
     var body: some View {
-        Text(L.t("would run out %@", Pace.label(date)))
+        Text(L.t("would run out in %@", Pace.countdown(to: date)))
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Theme.ringHigh)
             .lineLimit(1).minimumScaleFactor(0.8)
-            .help(L.t("At the average pace since the last reset"))
+            .help(L.t("At the average pace since the last reset") + " · " + Pace.label(date))
     }
 }

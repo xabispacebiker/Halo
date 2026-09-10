@@ -36,8 +36,18 @@ enum Pace {
         return isoFrac.date(from: raw) ?? isoPlain.date(from: raw)
     }
 
-    /// "hoy 23:00" · "mañana 11:16" · "sáb, 3:44" — localized, 12/24 h per locale.
-    /// `locale` is for tests; nil uses the cached formatters for the user's locale.
+    /// "1d 2h" · "5h 12m" · "38m" — the one countdown format, shared by "Resets in"
+    /// and "Would run out in" so the two always read alike.
+    static func countdown(to date: Date, now: Date = Date()) -> String {
+        let diff = date.timeIntervalSince(now)
+        if diff <= 0 { return L.t("soon") }
+        let h = Int(diff) / 3600, m = (Int(diff) % 3600) / 60
+        if h >= 24 { return "\(h / 24)d \(h % 24)h" }
+        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+    }
+
+    /// "hoy 23:00" · "mañana 11:16" · "sáb, 3:44" — the absolute moment, for tooltips.
+    /// Localized, 12/24 h per locale. `locale` is for tests; nil uses cached formatters.
     static func label(_ d: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale? = nil) -> String {
         let time = locale.map { formatter("jmm", $0, calendar) } ?? timeFormatter
         if calendar.isDate(d, inSameDayAs: now) {

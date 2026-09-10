@@ -68,19 +68,21 @@ struct UsageCard: View {
     var body: some View {
         let pct = Double(bucket.utilization ?? 0)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text(title.uppercased())
-                    .font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                    .foregroundStyle(Theme.muted)
-                Spacer(minLength: 6)
-                if let runOut { RunOutBadge(date: runOut) }
-            }
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                .foregroundStyle(Theme.muted)
             HStack(spacing: 14) {
                 ProgressRing(pct: pct, size: 84)
                 VStack(spacing: 7) {
                     usageStat(L.t("Used"), "\(Int(pct))%")
                     usageStat(L.t("Remaining"), "\(Int(100 - pct))%")
                     usageStat(L.t("Resets in"), Format.countdown(bucket.resetsAt))
+                    // Right under "Resets in", same format, so the two compare at a
+                    // glance. A 4th row still fits beside the 84 pt ring: no growth.
+                    if let runOut {
+                        usageStat(L.t("Would run out in"), Pace.countdown(to: runOut), color: Theme.ringHigh)
+                            .help(L.t("At the average pace since the last reset") + " · " + Pace.label(runOut))
+                    }
                 }
             }
         }
@@ -88,11 +90,11 @@ struct UsageCard: View {
         .claudeCard()
     }
 
-    private func usageStat(_ label: String, _ value: String) -> some View {
+    private func usageStat(_ label: String, _ value: String, color: Color = Theme.accent) -> some View {
         HStack {
             Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
             Spacer()
-            Text(value).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.accent)
+            Text(value).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(color)
         }
     }
 }

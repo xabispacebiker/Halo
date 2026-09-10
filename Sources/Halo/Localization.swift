@@ -38,7 +38,7 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
-            "runs out %@": "se agota %@",
+            "would run out %@": "se agotaría %@",
             "today": "hoy",
             "tomorrow": "mañana",
             "At the average pace since the last reset": "Al ritmo medio desde el último reinicio",
@@ -114,7 +114,7 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
-            "runs out %@": "épuisé %@",
+            "would run out %@": "serait épuisé %@",
             "today": "aujourd'hui",
             "tomorrow": "demain",
             "At the average pace since the last reset": "Au rythme moyen depuis la dernière réinitialisation",
@@ -190,7 +190,7 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
-            "runs out %@": "aufgebraucht %@",
+            "would run out %@": "wäre aufgebraucht %@",
             "today": "heute",
             "tomorrow": "morgen",
             "At the average pace since the last reset": "Beim durchschnittlichen Tempo seit dem letzten Reset",
@@ -267,7 +267,7 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
-            "runs out %@": "esaurito %@",
+            "would run out %@": "si esaurirebbe %@",
             "today": "oggi",
             "tomorrow": "domani",
             "At the average pace since the last reset": "Al ritmo medio dall'ultimo azzeramento",
@@ -343,7 +343,7 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
-            "runs out %@": "esgota-se %@",
+            "would run out %@": "esgotaria %@",
             "today": "hoje",
             "tomorrow": "amanhã",
             "At the average pace since the last reset": "Ao ritmo médio desde o último reinício",

@@ -46,17 +46,17 @@ enum Pace {
         return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 
-    /// "hoy 23:00" · "mañana 11:16" · "sáb, 3:44" — the absolute moment, for tooltips.
-    /// Localized, 12/24 h per locale. `locale` is for tests; nil uses cached formatters.
+    /// "hoy 23:00" · "mañana 11:16" · "jue 20:00" — the absolute moment, shown on hover
+    /// over a countdown. Localized weekday + time (12/24 h per locale). `locale` is for
+    /// tests; nil uses the cached formatters for the user's locale.
     static func label(_ d: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale? = nil) -> String {
-        let time = locale.map { formatter("jmm", $0, calendar) } ?? timeFormatter
-        if calendar.isDate(d, inSameDayAs: now) {
-            return L.t("today") + " " + time.string(from: d)
-        }
+        let time = (locale.map { formatter("jmm", $0, calendar) } ?? timeFormatter).string(from: d)
+        if calendar.isDate(d, inSameDayAs: now) { return L.t("today") + " " + time }
         if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(d, inSameDayAs: next) {
-            return L.t("tomorrow") + " " + time.string(from: d)
+            return L.t("tomorrow") + " " + time
         }
-        return (locale.map { formatter("EEEjmm", $0, calendar) } ?? weekdayTimeFormatter).string(from: d)
+        let weekday = (locale.map { formatter("EEE", $0, calendar) } ?? weekdayFormatter).string(from: d)
+        return weekday + " " + time
     }
 
     // MARK: formatters
@@ -75,5 +75,5 @@ enum Pace {
         return f
     }
     private static let timeFormatter = formatter("jmm", .current, .current)
-    private static let weekdayTimeFormatter = formatter("EEEjmm", .current, .current)
+    private static let weekdayFormatter = formatter("EEE", .current, .current)
 }

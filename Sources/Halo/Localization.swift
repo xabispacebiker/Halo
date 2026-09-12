@@ -38,6 +38,9 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
+            "Resets": "Se reinicia",
+            "Would run out": "Se agotaría",
+            "would run out %@": "se agotaría %@",
             "would run out in %@": "se agotaría en %@",
             "Would run out in": "Se agotaría en",
             "today": "hoy",
@@ -115,6 +118,9 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
+            "Resets": "Réinit.",
+            "Would run out": "Serait épuisé",
+            "would run out %@": "serait épuisé %@",
             "would run out in %@": "serait épuisé dans %@",
             "Would run out in": "Serait épuisé dans",
             "today": "aujourd'hui",
@@ -192,6 +198,9 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
+            "Resets": "Zurücksetzen",
+            "Would run out": "Wäre aufgebraucht",
+            "would run out %@": "wäre aufgebraucht %@",
             "would run out in %@": "wäre aufgebraucht in %@",
             "Would run out in": "Wäre aufgebraucht in",
             "today": "heute",
@@ -270,6 +279,9 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
+            "Resets": "Si azzera",
+            "Would run out": "Si esaurirebbe",
+            "would run out %@": "si esaurirebbe %@",
             "would run out in %@": "si esaurirebbe tra %@",
             "Would run out in": "Si esaurirebbe tra",
             "today": "oggi",
@@ -347,6 +359,9 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
+            "Resets": "Repõe",
+            "Would run out": "Esgotaria",
+            "would run out %@": "esgotaria %@",
             "would run out in %@": "esgotaria em %@",
             "Would run out in": "Esgotaria em",
             "today": "hoje",

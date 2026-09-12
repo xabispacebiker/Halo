@@ -76,12 +76,24 @@ struct UsageCard: View {
                 VStack(spacing: 7) {
                     usageStat(L.t("Used"), "\(Int(pct))%")
                     usageStat(L.t("Remaining"), "\(Int(100 - pct))%")
-                    usageStat(L.t("Resets in"), Format.countdown(bucket.resetsAt))
+                    // Countdowns read "3d 5h"; a click flips them to the actual moment
+                    // ("jue 20:00") for a few seconds.
+                    if let reset = Pace.date(bucket.resetsAt) {
+                        TapToReveal { shown in
+                            usageStat(shown ? L.t("Resets") : L.t("Resets in"),
+                                      shown ? Pace.label(reset) : Pace.countdown(to: reset))
+                        }
+                    } else {
+                        usageStat(L.t("Resets in"), Format.countdown(bucket.resetsAt))
+                    }
                     // Right under "Resets in", same format, so the two compare at a
                     // glance. A 4th row still fits beside the 84 pt ring: no growth.
                     if let runOut {
-                        usageStat(L.t("Would run out in"), Pace.countdown(to: runOut), color: Theme.ringHigh)
-                            .help(L.t("At the average pace since the last reset") + " · " + Pace.label(runOut))
+                        TapToReveal { shown in
+                            usageStat(shown ? L.t("Would run out") : L.t("Would run out in"),
+                                      shown ? Pace.label(runOut) : Pace.countdown(to: runOut), color: Theme.ringHigh)
+                        }
+                        .help(L.t("At the average pace since the last reset"))
                     }
                 }
             }

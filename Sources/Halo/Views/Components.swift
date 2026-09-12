@@ -275,10 +275,35 @@ struct TrendLegend: View {
 struct RunOutBadge: View {
     let date: Date
     var body: some View {
-        Text(L.t("would run out in %@", Pace.countdown(to: date)))
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Theme.ringHigh)
-            .lineLimit(1).minimumScaleFactor(0.8)
-            .help(L.t("At the average pace since the last reset") + " · " + Pace.label(date))
+        TapToReveal { shown in
+            Text(shown ? L.t("would run out %@", Pace.label(date))
+                       : L.t("would run out in %@", Pace.countdown(to: date)))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.ringHigh)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .help(L.t("At the average pace since the last reset"))
+    }
+}
+
+// Click to flip a countdown ("3d 5h") to the actual moment ("jue 20:00") for a
+// few seconds; click again to flip back early. Chosen over a hover tooltip: a
+// click is instant and shows the date in place, where a tooltip in the popover
+// takes ~1 s and floats away from the value.
+struct TapToReveal<Content: View>: View {
+    var seconds: Double = 3
+    @ViewBuilder let content: (_ shown: Bool) -> Content
+    @State private var shown = false
+
+    var body: some View {
+        content(shown)
+            .contentShape(Rectangle())   // the whole row is clickable, not just its text
+            .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { shown.toggle() } }
+            .task(id: shown) {
+                guard shown else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.15)) { shown = false }
+            }
     }
 }

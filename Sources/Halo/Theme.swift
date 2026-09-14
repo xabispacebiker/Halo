@@ -42,6 +42,15 @@ enum Theme {
     static let ringLow  = Color(light: 0x6A9B7C, dark: 0x7FB295) // sage green
     static let ringMid  = Color(light: 0xCC785C, dark: 0xD98E72) // coral
     static let ringHigh = Color(light: 0xBE4A3F, dark: 0xE0685A) // terracotta red
+
+    // Categorical series for multi-series charts — Claude-toned, fixed order, so a
+    // series keeps its colour wherever it appears.
+    static let series: [Color] = [
+        accent,
+        Color(light: 0x4F74A8, dark: 0x7E9FD0),   // slate blue
+        Color(light: 0x5F8F5B, dark: 0x8DB889),   // sage
+        Color(light: 0xB8872F, dark: 0xE0B25C),   // amber
+    ]
     static let ringTrack = Color(light: 0xEAE7DC, dark: 0x37352F)
 
     static func ringColor(_ pct: Double) -> Color {

@@ -74,10 +74,12 @@ final class AppState: ObservableObject {
     let usage = UsageMonitor()
     let apiUsage = APIUsageMonitor()      // developer-API usage + cost (Admin API)
     let rules = RulesStore()
+    let limits = LimitHistory()           // past windows of the account limits (Trends)
 
     private let engine = StatsEngine()
     private let statsQueue = DispatchQueue(label: "com.halo.stats", qos: .utility)
     private var statsTimer: Timer?
+    private var statsWeekEnd: Date?       // the weekly reset the last stats refresh was aligned with
     private let notifier = NotificationEngine()
     private var settingsWindow: NSWindow?
     private var apiKeyWindow: NSWindow?
@@ -129,7 +131,19 @@ final class AppState: ObservableObject {
                 FXRates.shared.refreshIfStale()   // self-throttled to once a day; the app runs for weeks
             }
         }
-        usage.onUsage = { [weak self] _ in self?.evaluateRules() }
+        usage.onUsage = { [weak self] u in
+            guard let self else { return }
+            let weekEnd = Pace.date(u.sevenDay?.resetsAt)
+            self.limits.observe(weeklyPct: u.sevenDay?.utilization, weekReset: weekEnd,
+                                sessionPct: u.fiveHour?.utilization,
+                                modelPcts: u.weeklyByModel.compactMapValues { $0.utilization })
+            self.evaluateRules()
+            // The launch scan runs before the first poll: re-align the weekly trends
+            // once the account's week is known, and whenever it rolls over.
+            if abs((weekEnd ?? .distantPast).timeIntervalSince(self.statsWeekEnd ?? .distantPast)) > 60 {
+                self.refreshStats()
+            }
+        }
         usage.start()
         // apiUsage starts lazily from setMode(.api): it reads the Admin key from
         // the keychain, and that shouldn't happen while in subscription mode.
@@ -151,8 +165,14 @@ final class AppState: ObservableObject {
     }
 
     private func refreshStats() {
+        // Captured on main: the account's weekly window to align the trends with, and
+        // the limit windows whose local spend "work per 1% of limit" compares.
+        let weekEnd = Pace.date(usage.usage?.sevenDay?.resetsAt)
+        statsWeekEnd = weekEnd
+        let weeks = limitWeeks().map(\.window)
+        let sessions = limits.state.allSessions.map(\.window)
         statsQueue.async { [engine] in
-            let result = engine.refresh()
+            let result = engine.refresh(weekEnd: weekEnd, weekWindows: weeks, sessionWindows: sessions)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.code = result
@@ -160,6 +180,35 @@ final class AppState: ObservableObject {
                 self.evaluateRules()
             }
         }
+    }
+
+    // The weeks compared on Trends' "work per 1% of limit": the recorded ones (not
+    // those cleared mid-way) and the one in progress, each with its local spend —
+    // overall, per model family, and inside its 5-hour windows.
+    func limitWorkWeeks() -> [LimitWork.Week] {
+        let sessions = limits.state.allSessions
+        return limitWeeks().map { week in
+            var w = week
+            let c = code.weekCosts[w.start]
+            w.cost = c?.cost ?? 0
+            w.familyCost = c?.familyCost ?? [:]
+            let inWeek = sessions.filter { $0.start >= w.start && $0.start < w.end }
+            w.sessionCost = inWeek.reduce(0) { $0 + (code.sessionCosts[$1.start] ?? 0) }
+            w.sessionRise = inWeek.reduce(0) { $0 + $1.rise }
+            return w
+        }
+    }
+
+    private func limitWeeks() -> [LimitWork.Week] {
+        var weeks = limits.state.weeks.filter { !$0.cleared }.suffix(StatsEngine.trendWeeks - 1)
+            .map { LimitWork.Week(start: $0.start, end: $0.end, weeklyPct: $0.weeklyPct, modelPcts: $0.modelPcts) }
+        if let u = usage.usage, let pct = u.sevenDay?.utilization, let reset = Pace.date(u.sevenDay?.resetsAt) {
+            let start = reset.addingTimeInterval(-LimitHistoryState.week)
+            weeks.removeAll { $0.end > start }           // never overlap the week in progress
+            weeks.append(LimitWork.Week(start: start, end: reset, isCurrent: true, weeklyPct: pct,
+                                        modelPcts: u.weeklyByModel.compactMapValues { $0.utilization }))
+        }
+        return weeks
     }
 
     private func evaluateRules() {

@@ -475,17 +475,18 @@ struct TrendsView: View {
 
     @State private var page = 0
     @State private var dragX: CGFloat = 0
-    private let pageCount = 3   // cost · projects · speed
+    private let pageCount = 5   // cost · projects · speed · output per message · work per 1%
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Global 7d/30d range (applies to all 3 charts) on the left, page dots
-            // on the right. Swipe the chart (or tap a dot) to switch pages.
+            // 7d/30d range for the daily charts on the left (dimmed on the weekly pages,
+            // which it doesn't affect), page dots on the right. Swipe or tap a dot.
             HStack {
                 Picker("", selection: $state.trendsRange30) {
                     Text("7d").tag(false); Text("30d").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
+                .disabled(page >= 3).opacity(page >= 3 ? 0.35 : 1)
                 Spacer()
                 HStack(spacing: 5) {
                     ForEach(0..<pageCount, id: \.self) { i in
@@ -502,6 +503,8 @@ struct TrendsView: View {
                     costPage.frame(width: w)
                     projectChart.frame(width: w)
                     SpeedView().frame(width: w)
+                    ModelOutputPage().frame(width: w)
+                    LimitWorkPage().frame(width: w)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
                 .offset(x: -CGFloat(page) * w + dragX)

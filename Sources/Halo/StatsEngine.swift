@@ -39,6 +39,24 @@ struct HourLatency: Equatable {
     let count: Int     // samples that hour
 }
 
+// Local usage per model over one weekly window — Trends' "output per message".
+struct ModelWeekUse: Equatable {
+    var msgs = 0
+    var output = 0      // output tokens (thinking included)
+}
+
+struct ModelWeek: Equatable {
+    var start: Date
+    var models: [String: ModelWeekUse] = [:]   // by display name: "Opus 5", "Fable 5.1"
+}
+
+// Local spend over one window of the account's limits, also per model family so it
+// lines up with the per-model limits ("fable") — Trends' "work per 1% of limit".
+struct WindowCost: Equatable {
+    var cost = 0.0
+    var familyCost: [String: Double] = [:]
+}
+
 struct CodeStats: Equatable {
     var today = TodayStats()
     var week = WeekStats()
@@ -52,6 +70,9 @@ struct CodeStats: Equatable {
     var monthByProject: [String: ModelUse] = [:]  // …and over the last 30 days (Trends 30d)
     var responseByHour7: [HourLatency] = []       // median response time per hour (last 7 days)
     var responseByHour30: [HourLatency] = []      // …and last 30 days (Speed chart, 7d/30d toggle)
+    var modelWeeks: [ModelWeek] = []              // last `trendWeeks` weekly windows, oldest first
+    var weekCosts: [Date: WindowCost] = [:]       // local spend in each weekly limit window asked for, by start
+    var sessionCosts: [Date: Double] = [:]        // …and in each 5-hour one
     var lastUpdated = Date()
     var hasData = false
 }
@@ -193,10 +214,16 @@ final class StatsEngine: @unchecked Sendable {
     // refresh twice so the cached/incremental path is exercised too.
     static func dumpAndExit() -> Never {
         let engine = StatsEngine()
+        let weekEnd = CommandLine.arguments.first { $0.hasPrefix("--week-end=") }
+            .flatMap { ISO8601DateFormatter().date(from: String($0.dropFirst("--week-end=".count))) }
         let t0 = Date()
-        let first = engine.refresh()
+        // With --week-end, also the local spend in the last two weekly windows.
+        let lastWeeks = weekEnd.map { end in
+            (1...2).map { DateInterval(start: end.addingTimeInterval(-7 * 24 * 3600 * Double($0)), duration: 7 * 24 * 3600) }
+        } ?? []
+        let first = engine.refresh(weekEnd: weekEnd, weekWindows: lastWeeks)
         let t1 = Date()
-        let second = engine.refresh()
+        let second = engine.refresh(weekEnd: weekEnd, weekWindows: lastWeeks)
         let t2 = Date()
         func row(_ k: String, _ v: Any) { print("\(k): \(v)") }
         row("first refresh (s)", String(format: "%.2f", t1.timeIntervalSince(t0)))
@@ -224,6 +251,15 @@ final class StatsEngine: @unchecked Sendable {
         for (k, v) in first.weekByProject.sorted(by: { $0.value.tokens > $1.value.tokens }).prefix(5) {
             row("week.project.\(k)", "\(v.tokens) tok")
         }
+        let wf = DateFormatter(); wf.dateFormat = "dd MMM"
+        for w in first.modelWeeks {
+            let parts = w.models.sorted { $0.value.msgs > $1.value.msgs }.prefix(4)
+                .map { "\($0.key) \($0.value.msgs)msg \($0.value.output / max(1, $0.value.msgs))out" }
+            row("trend.\(wf.string(from: w.start))", parts.joined(separator: " · "))
+        }
+        for (start, c) in first.weekCosts.sorted(by: { $0.key < $1.key }) {
+            row("weekCost.\(wf.string(from: start))", String(format: "$%.0f  fable $%.0f", c.cost, c.familyCost["fable"] ?? 0))
+        }
         exit(0)
     }
 
@@ -243,7 +279,9 @@ final class StatsEngine: @unchecked Sendable {
         return out
     }
 
-    private static let keepWindow: TimeInterval = 31 * 24 * 3600
+    // 9 weeks: the Trends "per model" and "work per 1%" pages look back 8 weekly windows.
+    private static let keepWindow: TimeInterval = 9 * 7 * 24 * 3600
+    static let trendWeeks = 8
     private static let parseConcurrency = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
 
     private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>) {
@@ -511,7 +549,21 @@ final class StatsEngine: @unchecked Sendable {
 
     // MARK: Aggregation
 
-    func refresh(now: Date = Date()) -> CodeStats {
+    // Index of the window holding `t` (start ..< end) among windows sorted by start
+    // that don't overlap — a binary search, as it runs for every event.
+    private static func window(containing t: Date, in windows: [DateInterval]) -> Int? {
+        var lo = 0, hi = windows.count - 1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if t < windows[mid].start { hi = mid - 1 }
+            else if t >= windows[mid].end { lo = mid + 1 }
+            else { return mid }
+        }
+        return nil
+    }
+
+    func refresh(now: Date = Date(), weekEnd: Date? = nil,
+                 weekWindows: [DateInterval] = [], sessionWindows: [DateInterval] = []) -> CodeStats {
         let (events, latency, fileDays) = collect(now: now)
 
         let todayStart = cal.startOfDay(for: now)
@@ -533,6 +585,17 @@ final class StatsEngine: @unchecked Sendable {
         var weekByProject: [String: ModelUse] = [:]
         var monthByProject: [String: ModelUse] = [:]
         var seen = Set<String>()
+        // Weekly per-model trend: `trendWeeks` windows ending at the account's weekly
+        // reset (so they line up with its limits), or at the end of the locale week
+        // when there's no session. And the local spend inside each limit window given.
+        let wk: TimeInterval = 7 * 24 * 3600
+        let trendEnd = weekEnd ?? weekStart.addingTimeInterval(wk)
+        let trendStart = trendEnd.addingTimeInterval(-wk * Double(Self.trendWeeks))
+        var modelWeeks = (0..<Self.trendWeeks).map { ModelWeek(start: trendStart.addingTimeInterval(wk * Double($0))) }
+        let weekLane = weekWindows.sorted { $0.start < $1.start }
+        let sessionLane = sessionWindows.sorted { $0.start < $1.start }
+        var weekCosts: [Date: WindowCost] = [:]
+        var sessionCosts: [Date: Double] = [:]
 
         for ev in events {
             if let k = ev.dedupKey {
@@ -540,6 +603,19 @@ final class StatsEngine: @unchecked Sendable {
                 seen.insert(k)
             }
             let shortModel = Pricing.shortName(ev.model)
+            if ev.ts >= trendStart, ev.ts < trendEnd {
+                let i = min(Self.trendWeeks - 1, Int(ev.ts.timeIntervalSince(trendStart) / wk))
+                let name = Pricing.displayName(ev.model)
+                modelWeeks[i].models[name, default: ModelWeekUse()].msgs += 1
+                modelWeeks[i].models[name, default: ModelWeekUse()].output += ev.usage.output
+            }
+            if let i = Self.window(containing: ev.ts, in: weekLane) {
+                weekCosts[weekLane[i].start, default: WindowCost()].cost += ev.cost
+                weekCosts[weekLane[i].start, default: WindowCost()].familyCost[shortModel, default: 0] += ev.cost
+            }
+            if let i = Self.window(containing: ev.ts, in: sessionLane) {
+                sessionCosts[sessionLane[i].start, default: 0] += ev.cost
+            }
             if ev.ts >= fiveHourStart {
                 fiveHourByModel[shortModel, default: ModelUse()].tokens += ev.tokens
                 fiveHourByModel[shortModel, default: ModelUse()].cost += ev.cost
@@ -622,6 +698,7 @@ final class StatsEngine: @unchecked Sendable {
                          weekByProject: round4(weekByProject),
                          monthByProject: round4(monthByProject),
                          responseByHour7: responseByHour(days: 7), responseByHour30: responseByHour(days: 30),
+                         modelWeeks: modelWeeks, weekCosts: weekCosts, sessionCosts: sessionCosts,
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

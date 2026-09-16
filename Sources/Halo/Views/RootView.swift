@@ -147,6 +147,8 @@ struct RootView: View {
                 TrendsView().padding(14)
             case .spotlight:
                 SpotlightView().padding(14)
+            case .sessions:
+                SessionsView().padding(14)
             case .apiUsage:
                 APIUsageView(api: state.apiUsage).padding(14)
             case .apiTrends:

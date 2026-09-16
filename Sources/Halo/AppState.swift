@@ -8,7 +8,7 @@ import Combine
 import UserNotifications
 
 enum Tab: String, CaseIterable, Identifiable {
-    case usage, code, trends, spotlight   // subscription mode
+    case usage, code, trends, spotlight, sessions   // subscription mode
     case apiUsage, apiTrends              // developer-API mode
     var id: String { rawValue }
     var title: String {
@@ -17,6 +17,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .code: return "Code"
         case .trends, .apiTrends: return "Trends"
         case .spotlight: return "Spotlight"
+        case .sessions: return "Sessions"
         }
     }
 }
@@ -108,7 +109,7 @@ final class AppState: ObservableObject {
 
     // Tabs depend on the mode — each mode only shows the tabs that make sense.
     var tabs: [Tab] {
-        usageMode == .subscription ? [.usage, .code, .trends, .spotlight] : [.apiUsage, .apiTrends]
+        usageMode == .subscription ? [.usage, .code, .trends, .spotlight, .sessions] : [.apiUsage, .apiTrends]
     }
 
     func setMode(_ m: UsageMode) {

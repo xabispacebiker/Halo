@@ -4,68 +4,83 @@
 
 import SwiftUI
 
-// Sessions active in the last 30 minutes, costliest first, with what to do about
-// the heavy ones: every reply re-reads the session's whole context, so a long
-// session costs more on every single message.
-struct ActiveSessionsCard: View {
-    let sessions: [ActiveSession]
-    let currency: Currency
+// The Sessions tab: Claude Code sessions active in the last 30 minutes, costliest
+// first — a card per session to swipe through, and a ranking below. Every reply
+// re-reads the session's whole context, so long sessions get flagged with what to do.
+struct SessionsView: View {
+    @EnvironmentObject var state: AppState
 
     static let heavyContext = 500_000     // "restart it when this task is done"
     static let fableContext = 300_000     // "with Opus it would cost half"
 
     var body: some View {
+        let sessions = state.code.activeSessions
+        if sessions.isEmpty {
+            Text(L.t("No sessions active in the last 30 minutes."))
+                .font(.system(size: 11)).foregroundStyle(Theme.faint)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24)
+        } else {
+            // Fixed-height popover, no scrolling: drop ranking rows until it all fits.
+            ViewThatFits(in: .vertical) {
+                layout(sessions, ranked: 4)
+                layout(sessions, ranked: 2)
+                layout(sessions, ranked: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private func layout(_ sessions: [ActiveSession], ranked: Int) -> some View {
         let heavy = sessions.filter { $0.context >= Self.heavyContext }.count
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L.t("Active sessions").uppercased())
-                .font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                .foregroundStyle(Theme.muted)
+        return VStack(spacing: 10) {
             if heavy >= 3 {
                 Text(L.t("%d heavy sessions at once: they share the 5-hour limit.", heavy))
-                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ringHigh)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ringHigh)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .claudeCard(padding: 11)
             }
-            ForEach(Array(sessions.prefix(5).enumerated()), id: \.element.id) { i, s in
-                if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
-                row(s)
+            SwipeCarousel(title: L.t("Active sessions").uppercased(), names: sessions.map(\.id), height: 92) { id in
+                if let s = sessions.first(where: { $0.id == id }) { page(s) }
+            }
+            .claudeCard(padding: 11)
+            if ranked > 0 {
+                MetricSummary(items: sessions.prefix(ranked).map { s in
+                    MetricSummary.Item(color: s.context >= Self.heavyContext ? Theme.ringHigh : Theme.accent,
+                                       label: prettyProjectName(s.project),
+                                       detail: Format.tokens(s.context) + " · " + s.model,
+                                       value: state.currency.format(s.cost))
+                })
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .claudeCard()
     }
 
-    private func row(_ s: ActiveSession) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func page(_ s: ActiveSession) -> some View {
+        let perReply = Pricing.cost(model: s.modelID, usage: Usage(cacheRead: s.context))
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text(prettyProjectName(s.project))
-                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent).lineLimit(1)
                 Text(s.model).font(.system(size: 10)).foregroundStyle(Theme.muted).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(currency.format(s.cost))
-                    .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.accent)
+                Text(state.currency.format(s.cost))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
                     .help(L.t("Spent in the last 5 hours, subagents included"))
             }
-            Text(L.t("%@ context", Format.tokens(s.context)) + (s.prompt.map { " · «\($0)»" } ?? ""))
-                .font(.system(size: 10)).foregroundStyle(Theme.faint)
-                .lineLimit(1).truncationMode(.tail)
-            ForEach(tips(s), id: \.self) { tip in
-                Text(tip)
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ringHigh)
-                    .fixedSize(horizontal: false, vertical: true)
+            Text(L.t("%@ context · ≈ %@ per reply", Format.tokens(s.context), state.currency.format(perReply)))
+                .font(.system(size: 10.5)).foregroundStyle(Theme.muted).lineLimit(1)
+            if let p = s.prompt {
+                Text("«\(p)»").font(.system(size: 10)).foregroundStyle(Theme.faint)
+                    .lineLimit(1).truncationMode(.tail)
             }
+            if s.context >= Self.heavyContext { tip(L.t("Restart it when this task is done.")) }
+            if s.modelID.contains("fable"), s.context >= Self.fableContext { tip(L.t("With Opus it would cost half.")) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func tips(_ s: ActiveSession) -> [String] {
-        var out: [String] = []
-        if s.context >= Self.heavyContext {
-            let perReply = Pricing.cost(model: s.modelID, usage: Usage(cacheRead: s.context))
-            out.append(L.t("Every reply re-reads %@ (≈ %@). Restart it when this task is done.",
-                           Format.tokens(s.context), currency.format(perReply)))
-        }
-        if s.modelID.contains("fable"), s.context >= Self.fableContext {
-            out.append(L.t("With Opus it would cost half."))
-        }
-        return out
+    private func tip(_ text: String) -> some View {
+        Text(text).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ringHigh)
+            .lineLimit(1).minimumScaleFactor(0.85)
     }
 }

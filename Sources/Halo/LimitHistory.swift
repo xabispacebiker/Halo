@@ -34,14 +34,25 @@ struct SessionRecord: Codable, Equatable {
     var window: DateInterval { DateInterval(start: start, end: max(start, end)) }
 }
 
+// Where each limit stood at one moment — the "limit usage" Trends chart.
+struct LimitSample: Codable, Equatable {
+    var t: Date
+    var weekly: Int
+    var session: Int
+    var models: [String: Int]
+}
+
 struct LimitHistoryState: Codable, Equatable {
     static let week: TimeInterval = 7 * 24 * 3600
     static let session: TimeInterval = 5 * 3600
     static let keep: TimeInterval = 9 * week
     static let minSessionRise = 10
+    static let sampleBucket: TimeInterval = 30 * 60
+    static let keepSamples: TimeInterval = 31 * 24 * 3600
 
     var weeks: [WeekRecord] = []
     var sessions: [SessionRecord] = []
+    var samples: [LimitSample] = []
     var seeded = false
     var live = Live()
 
@@ -54,6 +65,7 @@ struct LimitHistoryState: Codable, Equatable {
         var weekCleared = false
         var weekDrop = false
         var sessionStart: Date?
+        var sessionPct: Int?
         var sessionFrom = 0
         var sessionMax = 0
         var sessionRose: Date?
@@ -65,8 +77,21 @@ struct LimitHistoryState: Codable, Equatable {
     mutating func observe(at t: Date, weeklyPct: Int?, weekReset: Date?, sessionPct: Int?, modelPcts: [String: Int]) {
         if let pct = weeklyPct, let reset = weekReset { observeWeek(t, pct, reset, modelPcts) }
         if let pct = sessionPct { observeSession(t, pct) }
+        if weeklyPct != nil, let weekly = live.weekPct {
+            note(LimitSample(t: t, weekly: weekly, session: live.sessionPct ?? 0, models: live.weekModels))
+        }
         weeks.removeAll { t.timeIntervalSince($0.end) > Self.keep }
         sessions.removeAll { t.timeIntervalSince($0.end) > Self.keep }
+        samples.removeAll { t.timeIntervalSince($0.t) > Self.keepSamples }
+    }
+
+    // One point per half hour (the last reading in it): plenty for a 7d/30d chart
+    // and small enough to keep a month of them. Readings still waiting for
+    // confirmation never reach here, so a partial response can't dent the line.
+    private mutating func note(_ sample: LimitSample) {
+        func bucket(_ d: Date) -> Double { (d.timeIntervalSince1970 / Self.sampleBucket).rounded(.down) }
+        if let last = samples.last, bucket(last.t) == bucket(sample.t) { samples[samples.count - 1] = sample }
+        else { samples.append(sample) }
     }
 
     /// The 5-hour window in progress, once it has risen enough to compare.
@@ -119,7 +144,7 @@ struct LimitHistoryState: Codable, Equatable {
             startSession(t, pct); return
         }
         live.sessionDrop = false
-        live.sessionSeen = t
+        live.sessionSeen = t; live.sessionPct = pct
         if pct > live.sessionMax {
             live.sessionMax = pct; live.sessionRose = t
         } else if live.sessionRose == nil {
@@ -131,7 +156,7 @@ struct LimitHistoryState: Codable, Equatable {
         if let s = openSession, !sessions.contains(where: { abs($0.start.timeIntervalSince(s.start)) < 60 }) {
             sessions.append(s)
         }
-        live.sessionStart = t; live.sessionFrom = pct; live.sessionMax = pct
+        live.sessionStart = t; live.sessionFrom = pct; live.sessionMax = pct; live.sessionPct = pct
         live.sessionRose = nil; live.sessionSeen = t; live.sessionDrop = false
     }
 
@@ -226,6 +251,7 @@ extension LimitHistoryState {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         weeks = (try? c.decode([WeekRecord].self, forKey: .weeks)) ?? []
         sessions = (try? c.decode([SessionRecord].self, forKey: .sessions)) ?? []
+        samples = (try? c.decode([LimitSample].self, forKey: .samples)) ?? []
         seeded = (try? c.decode(Bool.self, forKey: .seeded)) ?? false
         live = (try? c.decode(Live.self, forKey: .live)) ?? Live()
     }
@@ -235,6 +261,7 @@ extension LimitHistoryState {
 final class LimitHistory {
     private(set) var state: LimitHistoryState
     private var savedAt = Date.distantPast
+    private var backfilled = false
     private static let key = "limitHistory.v1"
 
     init() {
@@ -246,6 +273,11 @@ final class LimitHistory {
         if !state.seeded {
             // The very first poll: rebuild what Halo's log already saw, aligned with this week.
             state = LimitHistoryState.replay(log: Self.debugLog(), anchor: weekReset)
+        } else if state.samples.isEmpty, !backfilled {
+            // Upgrading from a version without samples: the recorded windows stand,
+            // only the chart points need filling in (once per launch, not per poll).
+            state.samples = LimitHistoryState.replay(log: Self.debugLog(), anchor: weekReset).samples
+            backfilled = true
         }
         let counts = (state.weeks.count, state.sessions.count)
         state.observe(at: t, weeklyPct: weeklyPct, weekReset: weekReset, sessionPct: sessionPct, modelPcts: modelPcts)

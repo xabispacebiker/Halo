@@ -475,7 +475,8 @@ struct TrendsView: View {
 
     @State private var page = 0
     @State private var dragX: CGFloat = 0
-    private let pageCount = 5   // cost · projects · speed · output per message · work per 1%
+    private let pageCount = 7   // cost · tokens · limits · projects · speed · output per message · work per 1%
+    private let dailyPages = 5  // the first five follow 7d/30d; the last two are weekly
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -486,7 +487,7 @@ struct TrendsView: View {
                     Text("7d").tag(false); Text("30d").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
-                .disabled(page >= 3).opacity(page >= 3 ? 0.35 : 1)
+                .disabled(page >= dailyPages).opacity(page >= dailyPages ? 0.35 : 1)
                 Spacer()
                 HStack(spacing: 5) {
                     ForEach(0..<pageCount, id: \.self) { i in
@@ -501,6 +502,8 @@ struct TrendsView: View {
                 let w = geo.size.width
                 HStack(spacing: 0) {
                     costPage.frame(width: w)
+                    tokensPage.frame(width: w)
+                    LimitUsagePage().frame(width: w)
                     projectChart.frame(width: w)
                     SpeedView().frame(width: w)
                     ModelOutputPage().frame(width: w)
@@ -555,6 +558,31 @@ struct TrendsView: View {
         ]
         if let p = peak, p.cost > 0 {
             items.append(.init(color: Theme.ringHigh, label: L.t("Peak day"), detail: p.day, value: state.currency.format(p.cost)))
+        }
+        return MetricSummary(items: items)
+    }
+
+    // Page 2 — the same daily bars in tokens: what the cost is made of.
+    private var tokensPage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: L.t("Tokens · by day"))
+            BarChart(data: data, todayKey: todayKey, currency: state.currency, tokens: true)
+                .frame(maxHeight: .infinity)
+            tokensSummary
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var tokensSummary: some View {
+        let total = data.reduce(0) { $0 + $1.tokens }
+        let peak = data.max { $0.tokens < $1.tokens }
+        var items: [MetricSummary.Item] = [
+            .init(color: Theme.accent, label: L.t("Total"), value: Format.tokens(total)),
+            .init(color: Theme.accent, label: L.t("Daily average"),
+                  value: Format.tokens(data.isEmpty ? 0 : total / data.count)),
+        ]
+        if let p = peak, p.tokens > 0 {
+            items.append(.init(color: Theme.ringHigh, label: L.t("Peak day"), detail: p.day, value: Format.tokens(p.tokens)))
         }
         return MetricSummary(items: items)
     }
@@ -669,17 +697,23 @@ struct BarChart: View {
     let data: [TrendPoint]
     let todayKey: String
     let currency: Currency
+    var tokens = false                          // plot raw tokens instead of estimated cost
+
+    private func value(_ p: TrendPoint) -> Double { tokens ? Double(p.tokens) : p.cost }
+    private func tick(_ v: Double, decimals: Int) -> String {
+        tokens ? Format.tokens(Int(v)) : currency.formatShown(v, decimals: decimals)
+    }
 
     var body: some View {
-        let costs = data.map(\.cost)
-        let rawMax = costs.max() ?? 0
-        let hasData = costs.contains(where: { $0 > 0 })
+        let values = data.map(value)
+        let rawMax = values.max() ?? 0
+        let hasData = values.contains(where: { $0 > 0 })
         let showLabels = data.count <= 7
         let barSpacing: CGFloat = data.count > 10 ? 2 : 5
         // "Nice" value axis in the DISPLAY currency: round ticks (1·2·5 × 10ⁿ) and
         // a ceiling ≥ the peak, so labels read as 2 € / 4 € / 6 € instead of the
         // raw peak and its half. Bars + trend line scale to this ceiling.
-        let rate = max(currency.rate, 0.000001)
+        let rate = tokens ? 1 : max(currency.rate, 0.000001)
         let shownMax = rawMax * rate
         let step = Self.niceStep(shownMax, maxTicks: 4)               // display units
         let ceilShown = max(step, (shownMax / step).rounded(.up) * step)
@@ -691,9 +725,9 @@ struct BarChart: View {
             return d
         }()
         // Centered 3-point moving average → a smooth trend line over the bars.
-        let trend: [Double] = costs.indices.map { i in
-            let lo = max(0, i - 1), hi = min(costs.count - 1, i + 1)
-            let win = Array(costs[lo...hi])
+        let trend: [Double] = values.indices.map { i in
+            let lo = max(0, i - 1), hi = min(values.count - 1, i + 1)
+            let win = Array(values[lo...hi])
             return win.reduce(0, +) / Double(win.count)
         }
         VStack(spacing: 5) {
@@ -712,9 +746,9 @@ struct BarChart: View {
                         ForEach(data) { p in
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .fill(p.date == todayKey ? Theme.accent : Theme.accentSoft)
-                                .frame(height: p.cost > 0 ? max(3, geo.size.height * CGFloat(p.cost / ceilUSD)) : 2)
+                                .frame(height: value(p) > 0 ? max(3, geo.size.height * CGFloat(value(p) / ceilUSD)) : 2)
                                 .frame(maxWidth: .infinity)
-                                .help("\(p.date) · \(currency.format(p.cost, decimals: 2))")
+                                .help("\(p.date) · \(tokens ? Format.tokens(p.tokens) : currency.format(p.cost, decimals: 2))")
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -727,7 +761,7 @@ struct BarChart: View {
                     // Tick labels (in front, so they stay legible over the bars).
                     if hasData {
                         ForEach(ticks, id: \.self) { t in
-                            Text(currency.formatShown(t, decimals: axisDec))
+                            Text(tick(t, decimals: axisDec))
                                 .font(.system(size: 8, weight: .medium))
                                 .foregroundStyle(Theme.muted)
                                 .padding(.horizontal, 2)

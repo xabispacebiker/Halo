@@ -38,6 +38,10 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
+            "Tokens · by day": "Tokens · por día",
+            "Limit usage": "Uso del límite",
+            "peak %d%%": "pico %d %%",
+            "How much of each limit was used, as Halo saw it": "Cuánto se llevaba usado de cada límite, según lo que vio Halo",
             "5h session": "Sesión 5 h",
             "%@/msg": "%@/msj",
             "Output tokens (thinking included) per response, by model": "Tokens de salida (razonamiento incluido) por respuesta, por modelo",
@@ -131,6 +135,10 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
+            "Tokens · by day": "Tokens · par jour",
+            "Limit usage": "Utilisation des limites",
+            "peak %d%%": "pic %d %%",
+            "How much of each limit was used, as Halo saw it": "Part de chaque limite consommée, telle que Halo l'a vue",
             "5h session": "Session 5 h",
             "%@/msg": "%@/msg",
             "Output tokens (thinking included) per response, by model": "Tokens de sortie (réflexion incluse) par réponse, par modèle",
@@ -224,6 +232,10 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
+            "Tokens · by day": "Tokens · pro Tag",
+            "Limit usage": "Limit-Auslastung",
+            "peak %d%%": "Spitze %d %%",
+            "How much of each limit was used, as Halo saw it": "Wie viel von jedem Limit verbraucht war, wie Halo es gesehen hat",
             "5h session": "5-h-Sitzung",
             "%@/msg": "%@/Nachr.",
             "Output tokens (thinking included) per response, by model": "Ausgabe-Tokens (inkl. Denken) pro Antwort, je Modell",
@@ -318,6 +330,10 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
+            "Tokens · by day": "Token · al giorno",
+            "Limit usage": "Uso del limite",
+            "peak %d%%": "picco %d %%",
+            "How much of each limit was used, as Halo saw it": "Quanto era stato usato di ogni limite, per quel che ha visto Halo",
             "5h session": "Sessione 5 h",
             "%@/msg": "%@/msg",
             "Output tokens (thinking included) per response, by model": "Token di output (ragionamento incluso) per risposta, per modello",
@@ -411,6 +427,10 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
+            "Tokens · by day": "Tokens · por dia",
+            "Limit usage": "Uso do limite",
+            "peak %d%%": "pico %d %%",
+            "How much of each limit was used, as Halo saw it": "Quanto de cada limite estava usado, pelo que Halo viu",
             "5h session": "Sessão 5 h",
             "%@/msg": "%@/msg",
             "Output tokens (thinking included) per response, by model": "Tokens de saída (raciocínio incluído) por resposta, por modelo",

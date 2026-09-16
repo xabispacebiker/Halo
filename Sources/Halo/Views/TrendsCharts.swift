@@ -5,8 +5,26 @@
 import SwiftUI
 import Charts
 
-// Two weekly Trends pages: how heavy each model's responses are getting, and how
-// much work each 1% of the account's limits covers compared with usual.
+// The Trends pages drawn with Swift Charts: how close to the limits you've been,
+// how heavy each model's responses are getting, and how much work each 1% of the
+// account's limits covers compared with usual.
+
+// Fixed name and colour per limit, so a limit reads the same on every page.
+func limitName(_ key: String) -> String {
+    switch key {
+    case LimitWork.weekly: return L.t("Weekly limit")
+    case LimitWork.session: return L.t("5h session")
+    default: return key.capitalized              // a per-model limit: "Fable"
+    }
+}
+
+func limitColor(_ key: String) -> Color {
+    switch key {
+    case LimitWork.weekly: return Theme.series[0]
+    case LimitWork.session: return Theme.series[2]
+    default: return Theme.series[key.utf8.reduce(0) { $0 &+ Int($1) } % 2 == 0 ? 1 : 3]
+    }
+}
 
 private let weekLabel: DateFormatter = {
     let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f
@@ -114,14 +132,6 @@ struct LimitWorkPage: View {
         var id: String { "\(series)#\(week)" }
     }
 
-    private func name(_ key: String) -> String {
-        switch key {
-        case LimitWork.weekly: return L.t("Weekly limit")
-        case LimitWork.session: return L.t("5h session")
-        default: return key.capitalized              // a per-model limit: "Fable"
-        }
-    }
-
     // Weekly, then the most used per-model limit, then the 5-hour session.
     private func order(_ rows: [LimitWork.Indexed]) -> [String] {
         let all = Set(rows.flatMap { $0.index.keys })
@@ -129,14 +139,6 @@ struct LimitWorkPage: View {
         let model = all.subtracting([LimitWork.weekly, LimitWork.session])
             .sorted { (latest[$0] ?? 0, $1) > (latest[$1] ?? 0, $0) }.first
         return [LimitWork.weekly, model, LimitWork.session].compactMap { $0 }.filter(all.contains)
-    }
-
-    private func color(_ key: String) -> Color {
-        switch key {
-        case LimitWork.weekly: return Theme.series[0]
-        case LimitWork.session: return Theme.series[2]
-        default: return Theme.series[1]
-        }
     }
 
     var body: some View {
@@ -152,7 +154,7 @@ struct LimitWorkPage: View {
                 let keys = order(rows)
                 let bars = rows.flatMap { r in
                     keys.compactMap { k in
-                        r.index[k].map { Bar(week: weekLabel.string(from: r.week.start), series: name(k), value: $0) }
+                        r.index[k].map { Bar(week: weekLabel.string(from: r.week.start), series: limitName(k), value: $0) }
                     }
                 }
                 Chart {
@@ -166,7 +168,7 @@ struct LimitWorkPage: View {
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .foregroundStyle(Theme.muted)
                 }
-                .chartForegroundStyleScale(domain: keys.map(name), range: keys.map(color))
+                .chartForegroundStyleScale(domain: keys.map(limitName), range: keys.map(limitColor))
                 .chartLegend(position: .top, alignment: .leading, spacing: 6)
                 .chartXAxis { AxisMarks { _ in AxisValueLabel().font(.system(size: 9)) } }
                 .chartYAxis {
@@ -182,12 +184,82 @@ struct LimitWorkPage: View {
                         let delta = Int((v - 100).rounded())
                         let detail: String? = delta == 0 ? nil
                             : delta < 0 ? L.t("yields %d%% less", -delta) : L.t("yields %d%% more", delta)
-                        return .init(color: color(k), label: name(k), detail: detail, value: "\(Int(v.rounded()))")
+                        return .init(color: limitColor(k), label: limitName(k), detail: detail, value: "\(Int(v.rounded()))")
                     })
                 }
             } else {
                 Text(L.t("Needs one complete week of history.")).font(.system(size: 11)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+// ── How close to each limit you've been, over the selected range ───────────────
+struct LimitUsagePage: View {
+    @EnvironmentObject var state: AppState
+
+    private struct Point: Identifiable {
+        let t: Date, series: String, pct: Int
+        var id: String { "\(series)#\(Int(t.timeIntervalSince1970))" }
+    }
+
+    // A month of half-hourly samples is far more than the chart can show, and
+    // every mark costs — keep ~180 per series, ends included.
+    private func thin(_ s: [LimitSample]) -> [LimitSample] {
+        let step = max(1, s.count / 180)
+        guard step > 1 else { return s }
+        return s.enumerated().filter { $0.offset % step == 0 || $0.offset == s.count - 1 }.map(\.element)
+    }
+
+    var body: some View {
+        let days = state.trendsRange30 ? 30.0 : 7.0
+        let samples = thin(state.limits.state.samples.filter { $0.t > Date().addingTimeInterval(-days * 24 * 3600) })
+        // The weekly limit, plus the per-model limits currently in play.
+        let keys = [LimitWork.weekly] + (samples.last?.models ?? [:]).sorted { $0.value > $1.value }.prefix(2).map(\.key)
+        let points = samples.flatMap { s in
+            keys.compactMap { k -> Point? in
+                (k == LimitWork.weekly ? s.weekly : s.models[k]).map { Point(t: s.t, series: limitName(k), pct: $0) }
+            }
+        }
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: L.t("Limit usage"))
+                .help(L.t("How much of each limit was used, as Halo saw it"))
+            if points.count < 4 {
+                Text(L.t("Not enough data yet.")).font(.system(size: 11)).foregroundStyle(Theme.faint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 24)
+            } else {
+                Chart(points) { p in
+                    LineMark(x: .value("when", p.t), y: .value("%", p.pct))
+                        .foregroundStyle(by: .value("limit", p.series))
+                        .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                }
+                .chartForegroundStyleScale(domain: keys.map(limitName), range: keys.map(limitColor))
+                .chartLegend(position: .top, alignment: .leading, spacing: 6)
+                .chartYScale(domain: 0...100)
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: [0, 50, 100]) { v in
+                        AxisGridLine().foregroundStyle(Theme.hairline)
+                        AxisValueLabel {
+                            if let i = v.as(Int.self) { Text("\(i)%").font(.system(size: 9)) }
+                        }
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { v in
+                        AxisValueLabel {
+                            if let d = v.as(Date.self) { Text(weekLabel.string(from: d)).font(.system(size: 9)) }
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                MetricSummary(items: keys.compactMap { k in
+                    let series = samples.compactMap { k == LimitWork.weekly ? $0.weekly : $0.models[k] }
+                    guard let now = series.last, let peak = series.max() else { return nil }
+                    return .init(color: limitColor(k), label: limitName(k),
+                                 detail: L.t("peak %d%%", peak), value: "\(now)%")
+                })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

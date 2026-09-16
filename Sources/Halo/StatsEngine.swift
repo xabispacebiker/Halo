@@ -57,6 +57,19 @@ struct WindowCost: Equatable {
     var familyCost: [String: Double] = [:]
 }
 
+// A transcript active in the last 30 minutes — the Usage tab's "active sessions",
+// to catch long sessions that re-read a huge context on every reply.
+struct ActiveSession: Equatable, Identifiable {
+    let id: String          // transcript path
+    let project: String     // as in the by-project stats (see prettyProjectName)
+    let model: String       // display name, "Fable 5"
+    let modelID: String
+    let context: Int        // tokens the latest reply read back
+    var cost: Double        // USD over the last 5 h, its subagents included
+    let lastActive: Date
+    let prompt: String?     // opening words of the latest typed prompt
+}
+
 struct CodeStats: Equatable {
     var today = TodayStats()
     var week = WeekStats()
@@ -73,6 +86,7 @@ struct CodeStats: Equatable {
     var modelWeeks: [ModelWeek] = []              // last `trendWeeks` weekly windows, oldest first
     var weekCosts: [Date: WindowCost] = [:]       // local spend in each weekly limit window asked for, by start
     var sessionCosts: [Date: Double] = [:]        // …and in each 5-hour one
+    var activeSessions: [ActiveSession] = []      // costliest first
     var lastUpdated = Date()
     var hasData = false
 }
@@ -193,6 +207,7 @@ final class StatsEngine: @unchecked Sendable {
         var lastUserTs: Date?      // parser state carried across appends
         var lastKey: String?       // dedup key of events.last, to absorb late chunks
         var project: String?       // project of the latest edit so far (nil: no edit yet)
+        var lastPrompt: String?    // opening words of the latest typed prompt
     }
 
     // One user→assistant gap: a proxy for response time, bucketed by local hour.
@@ -256,6 +271,10 @@ final class StatsEngine: @unchecked Sendable {
             row("month.project", String(format: "%5.1f%%  ", 100 * Double(v.tokens) / monthTotal)
                 + k.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         }
+        for s in first.activeSessions {
+            row("active", String(format: "$%.2f  ctx %dK  ", s.cost, s.context / 1000)
+                + s.model + "  " + (s.project as NSString).lastPathComponent + "  «" + (s.prompt ?? "") + "»")
+        }
         let wf = DateFormatter(); wf.dateFormat = "dd MMM"
         for w in first.modelWeeks {
             let parts = w.models.sorted { $0.value.msgs > $1.value.msgs }.prefix(4)
@@ -289,7 +308,7 @@ final class StatsEngine: @unchecked Sendable {
     static let trendWeeks = 8
     private static let parseConcurrency = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
 
-    private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>) {
+    private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>, sessions: [ActiveSession]) {
         let files = jsonlFiles()
         let alive = Set(files.map(\.path))
         let keepAfter = now.addingTimeInterval(-Self.keepWindow)
@@ -336,6 +355,9 @@ final class StatsEngine: @unchecked Sendable {
         for (i, url) in files.enumerated() {
             if let entry = entries[i] { cache[url.path] = entry }
         }
+        var sessions: [ActiveSession] = []
+        var subagentCost: [String: Double] = [:]
+        let activeAfter = now.addingTimeInterval(-30 * 60), windowStart = now.addingTimeInterval(-5 * 3600)
         for (i, url) in files.enumerated() {
             guard var entry = entries[i] else { continue }
             // A subagent that edited nothing works for the session that launched it,
@@ -345,12 +367,23 @@ final class StatsEngine: @unchecked Sendable {
                     entry.events[j].project = Self.project(at: entry.events[j].ts, in: parent.events)
                 }
             }
+            let spent = entry.events.reduce(0.0) { $1.ts >= windowStart ? $0 + $1.cost : $0 }
+            if let parent = parentSession(of: url) {
+                subagentCost[parent, default: 0] += spent
+            } else if let last = entry.events.last, last.ts >= activeAfter {
+                sessions.append(ActiveSession(id: url.path, project: last.project, model: Pricing.displayName(last.model),
+                                              modelID: last.model,
+                                              context: last.usage.input + last.usage.cacheRead + last.usage.cacheWrite,
+                                              cost: spent, lastActive: last.ts, prompt: entry.lastPrompt))
+            }
             events.append(contentsOf: entry.events)
             samples.append(contentsOf: entry.samples)
             activeDays.formUnion(entry.activeDays)
         }
         for key in cache.keys where !alive.contains(key) { cache.removeValue(forKey: key) }
-        return (events, samples, activeDays)
+        let active = sessions.map { s -> ActiveSession in var s = s; s.cost += subagentCost[s.id] ?? 0; return s }
+            .sorted { $0.cost > $1.cost }
+        return (events, samples, activeDays, active)
     }
 
     // Drop events/samples that can no longer affect any window, keeping only
@@ -420,6 +453,23 @@ final class StatsEngine: @unchecked Sendable {
 
     private static let assistantMarker = Data("\"type\":\"assistant\"".utf8)
     private static let userMarker = Data("\"type\":\"user\"".utf8)
+    private static let toolResultMarker = Data("\"tool_result\"".utf8)
+
+    private static func promptText(_ line: Data) -> String? {
+        autoreleasepool { () -> String? in
+            guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  (obj["isMeta"] as? Bool) != true,
+                  let message = obj["message"] as? [String: Any] else { return nil }
+            var text = message["content"] as? String ?? ""
+            if let blocks = message["content"] as? [[String: Any]] {
+                text = blocks.compactMap { ($0["type"] as? String) == "text" ? $0["text"] as? String : nil }.joined(separator: " ")
+            }
+            let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !words.isEmpty, !words.hasPrefix("<"), !words.hasPrefix("Caveat"),
+                  !words.hasPrefix("[Request interrupted"), !words.hasPrefix("This session is being continued") else { return nil }
+            return words.count > 80 ? String(words.prefix(80)) + "…" : words
+        }
+    }
 
     // Parse `url` from byte `offset`, appending to the entry. Only whole lines
     // are consumed: a trailing partial line (the writer mid-append) is left for
@@ -476,7 +526,14 @@ final class StatsEngine: @unchecked Sendable {
             // A user line only contributes its timestamp (for response time) —
             // and it can be huge (tool results embed whole files), so never
             // deserialize it.
-            if line.range(of: Self.userMarker) != nil, let ts = quickTimestamp(line) { e.lastUserTs = ts }
+            if line.range(of: Self.userMarker) != nil, let ts = quickTimestamp(line) {
+                e.lastUserTs = ts
+                // A typed prompt names the session in "active sessions". Tool results
+                // (which can embed whole files) are ruled out before any parsing.
+                if line.count < 32_000, line.range(of: Self.toolResultMarker) == nil, let p = Self.promptText(line) {
+                    e.lastPrompt = p
+                }
+            }
             return
         }
         // JSONSerialization returns autoreleased objects; without a pool per
@@ -609,7 +666,7 @@ final class StatsEngine: @unchecked Sendable {
 
     func refresh(now: Date = Date(), weekEnd: Date? = nil,
                  weekWindows: [DateInterval] = [], sessionWindows: [DateInterval] = []) -> CodeStats {
-        let (events, latency, fileDays) = collect(now: now)
+        let (events, latency, fileDays, active) = collect(now: now)
 
         let todayStart = cal.startOfDay(for: now)
         // Week starts on the locale's first weekday (Mon in ES/EU, Sun in US…).
@@ -744,6 +801,7 @@ final class StatsEngine: @unchecked Sendable {
                          monthByProject: round4(monthByProject),
                          responseByHour7: responseByHour(days: 7), responseByHour30: responseByHour(days: 30),
                          modelWeeks: modelWeeks, weekCosts: weekCosts, sessionCosts: sessionCosts,
+                         activeSessions: active,
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

@@ -46,6 +46,9 @@ struct UsageView: View {
                     WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel,
                                       currency: state.currency, weeklyReset: u.sevenDay?.resetsAt)
                 }
+                if !state.code.activeSessions.isEmpty {
+                    ActiveSessionsCard(sessions: state.code.activeSessions, currency: state.currency)
+                }
                 if let ex = u.extra { ExtraUsageCard(extra: ex) }
             }
         } else if !state.usage.hasSession && !state.usage.checking {

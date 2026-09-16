@@ -160,7 +160,7 @@ final class StatsEngine: @unchecked Sendable {
         var lines: Int
         var files: [String]
         let dedupKey: String?
-        let project: String   // the ~/.claude/projects/<folder> this came from
+        var project: String   // the edits' project root (ProjectResolver), else the launch folder
 
         init(_ p: Partial, key: String?, project: String, dayKey: String) {
             ts = p.ts; self.dayKey = dayKey; model = p.model
@@ -192,6 +192,7 @@ final class StatsEngine: @unchecked Sendable {
         var offset: Int            // bytes consumed (only whole lines)
         var lastUserTs: Date?      // parser state carried across appends
         var lastKey: String?       // dedup key of events.last, to absorb late chunks
+        var project: String?       // project of the latest edit so far (nil: no edit yet)
     }
 
     // One user→assistant gap: a proxy for response time, bucketed by local hour.
@@ -199,13 +200,15 @@ final class StatsEngine: @unchecked Sendable {
 
     private let root: URL
     private var cache: [String: FileEntry] = [:]
+    private let projects: ProjectResolver
     private var cal: Calendar = {
         var c = Calendar(identifier: .gregorian)        // local time zone by default
         c.firstWeekday = Calendar.current.firstWeekday  // Mon in ES/EU, Sun in US…
         return c
     }()
 
-    init(root: URL? = nil) {
+    init(root: URL? = nil, projects: ProjectResolver = ProjectResolver()) {
+        self.projects = projects
         self.root = root ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/projects")
     }
@@ -248,8 +251,10 @@ final class StatsEngine: @unchecked Sendable {
         for (k, v) in first.weekByModel.sorted(by: { $0.value.tokens > $1.value.tokens }) {
             row("week.model.\(k)", "\(v.tokens) tok  \(String(format: "%.2f", v.cost))")
         }
-        for (k, v) in first.weekByProject.sorted(by: { $0.value.tokens > $1.value.tokens }).prefix(5) {
-            row("week.project.\(k)", "\(v.tokens) tok")
+        let monthTotal = Double(max(1, first.monthByProject.values.reduce(0) { $0 + $1.tokens }))
+        for (k, v) in first.monthByProject.sorted(by: { $0.value.tokens > $1.value.tokens }).prefix(15) {
+            row("month.project", String(format: "%5.1f%%  ", 100 * Double(v.tokens) / monthTotal)
+                + k.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         }
         let wf = DateFormatter(); wf.dateFormat = "dd MMM"
         for w in first.modelWeeks {
@@ -329,8 +334,17 @@ final class StatsEngine: @unchecked Sendable {
             malloc_zone_pressure_relief(nil, 0)
         }
         for (i, url) in files.enumerated() {
-            guard let entry = entries[i] else { continue }
-            cache[url.path] = entry
+            if let entry = entries[i] { cache[url.path] = entry }
+        }
+        for (i, url) in files.enumerated() {
+            guard var entry = entries[i] else { continue }
+            // A subagent that edited nothing works for the session that launched it,
+            // so it takes that session's project at the time.
+            if entry.project == nil, let parent = parentSession(of: url).flatMap({ cache[$0] }), !parent.events.isEmpty {
+                for j in entry.events.indices {
+                    entry.events[j].project = Self.project(at: entry.events[j].ts, in: parent.events)
+                }
+            }
             events.append(contentsOf: entry.events)
             samples.append(contentsOf: entry.samples)
             activeDays.formUnion(entry.activeDays)
@@ -382,6 +396,26 @@ final class StatsEngine: @unchecked Sendable {
             return comps[n]
         }
         return url.deletingLastPathComponent().lastPathComponent
+    }
+
+    // <folder>/<session>/subagents/… → the <folder>/<session>.jsonl that launched it.
+    private func parentSession(of url: URL) -> String? {
+        let comps = url.standardizedFileURL.pathComponents
+        let base = root.standardizedFileURL.pathComponents
+        guard comps.count > base.count + 3, Array(comps.prefix(base.count)) == base,
+              comps[base.count + 2] == "subagents" else { return nil }
+        return root.appendingPathComponent(comps[base.count])
+            .appendingPathComponent(comps[base.count + 1] + ".jsonl").path
+    }
+
+    // The project a session was in at `t`: that of its last event up to then.
+    private static func project(at t: Date, in events: [Event]) -> String {
+        var lo = 0, hi = events.count - 1, best = 0
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if events[mid].ts <= t { best = mid; lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return events[best].project
     }
 
     private static let assistantMarker = Data("\"type\":\"assistant\"".utf8)
@@ -459,7 +493,7 @@ final class StatsEngine: @unchecked Sendable {
                 if let key, key == e.lastKey, !e.events.isEmpty {
                     e.events[e.events.count - 1].absorb(part)
                 } else {
-                    e.events.append(Event(part, key: key, project: project, dayKey: dayKey(ts)))
+                    e.events.append(Event(part, key: key, project: e.project ?? project, dayKey: dayKey(ts)))
                     e.lastKey = key
                     // Response time: the gap to the FIRST chunk of the reply.
                     if let u = e.lastUserTs {
@@ -470,6 +504,17 @@ final class StatsEngine: @unchecked Sendable {
                         }
                         e.lastUserTs = nil
                     }
+                }
+                // By project: the files a message edits decide where it — and every
+                // message until an edit elsewhere — belongs. A transcript's first
+                // edit also claims what came before it.
+                if let root = part.files.reversed().lazy.compactMap({ self.projects.project(forFile: $0) }).first {
+                    if e.project == nil {
+                        for i in e.events.indices { e.events[i].project = root }
+                    } else {
+                        e.events[e.events.count - 1].project = root
+                    }
+                    e.project = root
                 }
             }
         }

@@ -4,9 +4,12 @@
 
 import SwiftUI
 
-// Folder names under ~/.claude/projects encode the cwd ("/" → "-"); show a
-// readable tail (drop the "Users/<user>" prefix, keep the last segments).
+// A project is a real path when its edits named it (see ProjectResolver): show
+// its folder. Otherwise it's the launch folder under ~/.claude/projects, which
+// encodes the cwd ("/" → "-"): show a readable tail (drop "Users/<user>", keep
+// the last segments).
 func prettyProjectName(_ raw: String) -> String {
+    if raw.hasPrefix("/") { return (raw as NSString).lastPathComponent }
     var parts = raw.split(separator: "-").map(String.init).filter { !$0.isEmpty }
     if parts.first == "Users" { parts.removeFirst(); if !parts.isEmpty { parts.removeFirst() } }
     return parts.isEmpty ? raw : parts.suffix(3).joined(separator: "-")

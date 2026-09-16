@@ -109,7 +109,7 @@ final class AppState: ObservableObject {
 
     // Tabs depend on the mode — each mode only shows the tabs that make sense.
     var tabs: [Tab] {
-        usageMode == .subscription ? [.usage, .code, .trends, .spotlight, .sessions] : [.apiUsage, .apiTrends]
+        usageMode == .subscription ? [.usage, .sessions, .code, .trends, .spotlight] : [.apiUsage, .apiTrends]
     }
 
     func setMode(_ m: UsageMode) {

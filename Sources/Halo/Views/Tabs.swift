@@ -4,16 +4,6 @@
 
 import SwiftUI
 
-// A project is a real path when its edits named it (see ProjectResolver): show
-// its folder. Otherwise it's the launch folder under ~/.claude/projects, which
-// encodes the cwd ("/" → "-"): show a readable tail (drop "Users/<user>", keep
-// the last segments).
-func prettyProjectName(_ raw: String) -> String {
-    if raw.hasPrefix("/") { return (raw as NSString).lastPathComponent }
-    var parts = raw.split(separator: "-").map(String.init).filter { !$0.isEmpty }
-    if parts.first == "Users" { parts.removeFirst(); if !parts.isEmpty { parts.removeFirst() } }
-    return parts.isEmpty ? raw : parts.suffix(3).joined(separator: "-")
-}
 
 // Top projects by tokens from a per-project map (busiest first, capped).
 func topProjects(_ byProject: [String: ModelUse], limit: Int = 5) -> [(key: String, value: ModelUse)] {

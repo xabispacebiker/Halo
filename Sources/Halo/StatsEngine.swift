@@ -208,6 +208,8 @@ final class StatsEngine: @unchecked Sendable {
         var lastKey: String?       // dedup key of events.last, to absorb late chunks
         var project: String?       // project of the latest edit so far (nil: no edit yet)
         var lastPrompt: String?    // opening words of the latest typed prompt
+        var launchProject: String? // project of the session's working folder, if it is one
+        var launchChecked = false
     }
 
     // One user→assistant gap: a proxy for response time, bucketed by local hour.
@@ -543,6 +545,12 @@ final class StatsEngine: @unchecked Sendable {
                   (obj["type"] as? String) == "assistant",
                   let ts = (obj["timestamp"] as? String).flatMap(parseDate) else { return }
             do {
+                // Until an edit says otherwise, a session belongs to the project it runs
+                // in — when its working folder is one (a worktree counts as its repo).
+                if !e.launchChecked, let cwd = obj["cwd"] as? String {
+                    e.launchProject = projects.project(forFile: cwd + "/.")
+                    e.launchChecked = true
+                }
                 let (key, part) = parseAssistant(obj, ts: ts)
                 // Synthetic/interrupted rows ("<synthetic>" model, no usage, no
                 // edits) carry nothing and would show up as an empty model.
@@ -550,7 +558,7 @@ final class StatsEngine: @unchecked Sendable {
                 if let key, key == e.lastKey, !e.events.isEmpty {
                     e.events[e.events.count - 1].absorb(part)
                 } else {
-                    e.events.append(Event(part, key: key, project: e.project ?? project, dayKey: dayKey(ts)))
+                    e.events.append(Event(part, key: key, project: e.project ?? e.launchProject ?? project, dayKey: dayKey(ts)))
                     e.lastKey = key
                     // Response time: the gap to the FIRST chunk of the reply.
                     if let u = e.lastUserTs {

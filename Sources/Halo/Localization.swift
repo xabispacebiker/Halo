@@ -38,7 +38,7 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
-            "At this pace": "A este ritmo",
+            "Would end with": "Terminaría con",
             "Sessions": "Sesiones",
             "No sessions active in the last 30 minutes.": "No hay sesiones activas en los últimos 30 minutos.",
             "%@ context · ≈ %@ per reply": "%@ de contexto · ≈ %@ por respuesta",
@@ -144,7 +144,7 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
-            "At this pace": "À ce rythme",
+            "Would end with": "Finirait à",
             "Sessions": "Sessions",
             "No sessions active in the last 30 minutes.": "Aucune session active ces 30 dernières minutes.",
             "%@ context · ≈ %@ per reply": "%@ de contexte · ≈ %@ par réponse",
@@ -250,7 +250,7 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
-            "At this pace": "In diesem Tempo",
+            "Would end with": "Endet bei",
             "Sessions": "Sitzungen",
             "No sessions active in the last 30 minutes.": "Keine aktiven Sitzungen in den letzten 30 Minuten.",
             "%@ context · ≈ %@ per reply": "%@ Kontext · ≈ %@ pro Antwort",
@@ -357,7 +357,7 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
-            "At this pace": "A questo ritmo",
+            "Would end with": "Finirebbe al",
             "Sessions": "Sessioni",
             "No sessions active in the last 30 minutes.": "Nessuna sessione attiva negli ultimi 30 minuti.",
             "%@ context · ≈ %@ per reply": "%@ di contesto · ≈ %@ per risposta",
@@ -463,7 +463,7 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
-            "At this pace": "A este ritmo",
+            "Would end with": "Terminaria com",
             "Sessions": "Sessões",
             "No sessions active in the last 30 minutes.": "Nenhuma sessão ativa nos últimos 30 minutos.",
             "%@ context · ≈ %@ per reply": "%@ de contexto · ≈ %@ por resposta",

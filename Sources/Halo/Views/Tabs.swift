@@ -95,7 +95,7 @@ struct UsageCard: View {
                         }
                         .help(L.t("At the average pace since the last reset"))
                     } else if let pace {
-                        usageStat(L.t("At this pace"), "\(pace)%", color: Theme.ringColor(Double(pace)))
+                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.ringColor(Double(pace)))
                             .help(L.t("At the average pace since the last reset"))
                     }
                 }
@@ -196,6 +196,13 @@ struct WeeklyByModelCard: View {
         return Pace.runOut(pct: pct, resetsAt: reset, window: Pace.weekly)
     }
 
+    // Where this model's limit ends up at the reset, when it isn't heading for it.
+    private func projected(_ name: String) -> Int? {
+        guard let b = accountPct[name], let pct = b.utilization,
+              let reset = Pace.date(b.resetsAt) ?? Pace.date(weeklyReset) else { return nil }
+        return Pace.projected(pct: pct, resetsAt: reset, window: Pace.weekly)
+    }
+
     // Models to show, MOST CONSTRAINED FIRST: whatever the account reports a
     // weekly-limit % for leads (highest % first) — that's the ceiling you'll
     // actually hit, so it shouldn't be hidden behind the busiest model. Then
@@ -231,7 +238,14 @@ struct WeeklyByModelCard: View {
                             .foregroundStyle(Theme.ringColor(Double(pct)))
                     }
                     Spacer(minLength: 6)
-                    if let out = runOut(name) { RunOutBadge(date: out) }
+                    if let out = runOut(name) {
+                        RunOutBadge(date: out)
+                    } else if let p = projected(name) {
+                        Text(L.t("Would end with") + " \(p)%")
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ringColor(Double(p)))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .help(L.t("At the average pace since the last reset"))
+                    }
                 }
                 if use.tokens > 0 {
                     Text(Format.tokens(use.tokens)).font(.serifNumber(22)).foregroundStyle(Theme.text)

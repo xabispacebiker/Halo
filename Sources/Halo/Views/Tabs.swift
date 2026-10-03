@@ -58,6 +58,12 @@ struct UsageCard: View {
         return Pace.runOut(pct: pct, resetsAt: reset, window: window)
     }
 
+    // Where that same pace lands by the reset, when it doesn't hit the limit first.
+    private var pace: Int? {
+        guard let window, let pct = bucket.utilization, let reset = Pace.date(bucket.resetsAt) else { return nil }
+        return Pace.projected(pct: pct, resetsAt: reset, window: window)
+    }
+
     var body: some View {
         let pct = Double(bucket.utilization ?? 0)
         VStack(alignment: .leading, spacing: 8) {
@@ -81,12 +87,16 @@ struct UsageCard: View {
                     }
                     // Right under "Resets in", same format, so the two compare at a
                     // glance. A 4th row still fits beside the 84 pt ring: no growth.
+                    // Going well, the same row says where this pace lands instead.
                     if let runOut {
                         TapToReveal { shown in
                             usageStat(shown ? L.t("Would run out") : L.t("Would run out in"),
                                       shown ? Pace.label(runOut) : Pace.countdown(to: runOut), color: Theme.ringHigh)
                         }
                         .help(L.t("At the average pace since the last reset"))
+                    } else if let pace {
+                        usageStat(L.t("At this pace"), "\(pace)%", color: Theme.ringColor(Double(pace)))
+                            .help(L.t("At the average pace since the last reset"))
                     }
                 }
             }

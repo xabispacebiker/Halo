@@ -31,6 +31,16 @@ enum Pace {
     }
 
     /// resets_at as claude.ai sends it, e.g. "2026-09-16T18:00:00.353232+00:00".
+    /// Where the limit lands at the reset, at the average pace since it started:
+    /// the counterpart to `runOut` for a window that will see it through.
+    static func projected(pct: Int, resetsAt: Date, window: TimeInterval, now: Date = Date()) -> Int? {
+        guard pct >= 0, now < resetsAt else { return nil }
+        let start = resetsAt.addingTimeInterval(-window)
+        let elapsed = now.timeIntervalSince(start)
+        guard elapsed >= window * 0.025 else { return nil }      // too early to extrapolate
+        return min(999, Int((Double(pct) * window / elapsed).rounded()))
+    }
+
     static func date(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         return isoFrac.date(from: raw) ?? isoPlain.date(from: raw)

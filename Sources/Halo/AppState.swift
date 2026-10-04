@@ -224,6 +224,12 @@ final class AppState: ObservableObject {
     // MARK: Settings window
 
     func openSettings() {
+        // The system Settings window (⌘, — same view) when macOS opens it for us;
+        // the hand-made window otherwise, e.g. running unbundled from Xcode.
+        if NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         if let w = settingsWindow {
             w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return
         }

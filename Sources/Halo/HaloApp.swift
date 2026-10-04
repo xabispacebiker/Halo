@@ -14,9 +14,12 @@ struct HaloApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     // No SwiftUI scene drives the UI — the status item + popover do (AppKit).
-    // An empty Settings scene satisfies the App protocol without a window.
+    // The one scene is the macOS Settings window (⌘,): it used to be empty, which
+    // looked like a bug when it opened, so it holds the real settings.
     var body: some Scene {
-        Settings { EmptyView() }
+        Settings {
+            SettingsView(rules: AppState.shared.rules).environmentObject(AppState.shared)
+        }
     }
 }
 

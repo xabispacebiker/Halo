@@ -95,7 +95,7 @@ struct UsageCard: View {
                         }
                         .help(L.t("At the average pace since the last reset"))
                     } else if let pace {
-                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.ringColor(Double(pace)))
+                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(pace))
                             .help(L.t("At the average pace since the last reset"))
                     }
                 }
@@ -242,7 +242,7 @@ struct WeeklyByModelCard: View {
                         RunOutBadge(date: out)
                     } else if let p = projected(name) {
                         Text(L.t("Would end with") + " \(p)%")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ringColor(Double(p)))
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.paceColor(p))
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .help(L.t("At the average pace since the last reset"))
                     }

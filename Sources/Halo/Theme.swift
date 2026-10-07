@@ -53,6 +53,10 @@ enum Theme {
     ]
     static let ringTrack = Color(light: 0xEAE7DC, dark: 0x37352F)
 
+    // Where a pace lands by the reset: finishing at 80% — or at 100% — is just a
+    // window well used, so only going over it is a warning.
+    static func paceColor(_ pct: Int) -> Color { pct > 100 ? ringHigh : accent }
+
     static func ringColor(_ pct: Double) -> Color {
         if pct >= 80 { return ringHigh }
         if pct >= 60 { return ringMid }

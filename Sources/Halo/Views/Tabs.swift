@@ -71,7 +71,7 @@ struct UsageCard: View {
                 .font(.system(size: 10, weight: .semibold)).tracking(0.7)
                 .foregroundStyle(Theme.muted)
             HStack(spacing: 14) {
-                ProgressRing(pct: pct, size: 84)
+                ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(pct: Int(pct), projected: pace))
                 VStack(spacing: 7) {
                     usageStat(L.t("Used"), "\(Int(pct))%")
                     usageStat(L.t("Remaining"), "\(Int(100 - pct))%")
@@ -95,7 +95,7 @@ struct UsageCard: View {
                         }
                         .help(L.t("At the average pace since the last reset"))
                     } else if let pace {
-                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(pace))
+                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(pct: Int(pct), projected: pace))
                             .help(L.t("At the average pace since the last reset"))
                     }
                 }
@@ -235,14 +235,14 @@ struct WeeklyByModelCard: View {
                     Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                     if use.tokens > 0, let pct {
                         Text(L.t("%d%% limit", pct)).font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Theme.ringColor(Double(pct)))
+                            .foregroundStyle(Theme.paceColor(pct: pct, projected: projected(name)))
                     }
                     Spacer(minLength: 6)
                     if let out = runOut(name) {
                         RunOutBadge(date: out)
                     } else if let p = projected(name) {
                         Text(L.t("Would end with") + " \(p)%")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.paceColor(p))
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.paceColor(pct: pct ?? 0, projected: p))
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .help(L.t("At the average pace since the last reset"))
                     }
@@ -252,7 +252,7 @@ struct WeeklyByModelCard: View {
                     Text(L.t("%@ est. this week", currency.format(use.cost))).font(.system(size: 10)).foregroundStyle(Theme.muted)
                 } else if let pct {
                     // Account-only (no local Code tokens): lead with the weekly %.
-                    Text("\(pct)%").font(.serifNumber(22)).foregroundStyle(Theme.ringColor(Double(pct)))
+                    Text("\(pct)%").font(.serifNumber(22)).foregroundStyle(Theme.paceColor(pct: pct, projected: projected(name)))
                     Text(L.t("of weekly limit")).font(.system(size: 10)).foregroundStyle(Theme.muted)
                 } else {
                     Text("—").font(.serifNumber(22)).foregroundStyle(Theme.faint)

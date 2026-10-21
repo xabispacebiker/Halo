@@ -41,6 +41,26 @@ enum Pace {
         return min(999, Int((Double(pct) * window / elapsed).rounded()))
     }
 
+    /// How a window is going, for the gauges: `ok` while the pace lands inside it,
+    /// `tight` when it would just go over, `over` when it would run dry with a fifth
+    /// of the window still to go — or the limit is already spent. Deliberately not
+    /// the plain percentage: 62% used with three hours left is a window well spent,
+    /// not a warning, and colouring it as one teaches you to ignore the colour.
+    static func risk(pct: Int, projected: Int?) -> Risk {
+        if pct >= 100 { return .over }
+        guard let projected, projected > 100 else { return .ok }
+        return projected > 125 ? .over : .tight    // 125% ⇒ out with 20% of the window left
+    }
+
+    enum Risk { case ok, tight, over }
+
+    /// The risk of a bucket straight from the account's reading.
+    static func risk(pct: Int?, resetsAt: String?, window: TimeInterval, now: Date = Date()) -> Risk {
+        guard let pct else { return .ok }
+        guard let reset = date(resetsAt) else { return risk(pct: pct, projected: nil) }
+        return risk(pct: pct, projected: projected(pct: pct, resetsAt: reset, window: window, now: now))
+    }
+
     static func date(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         return isoFrac.date(from: raw) ?? isoPlain.date(from: raw)

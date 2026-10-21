@@ -59,7 +59,11 @@ final class StatusItemController {
         // appearance, which NSApp.effectiveAppearance does not when the bar is
         // dark over a dark wallpaper while the system is in Light mode).
         let isDark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let img = BarIconRenderer.make(session: s.map(Double.init), week: w.map(Double.init), isDark: isDark)
+        let img = BarIconRenderer.make(
+            session: s.map(Double.init), week: w.map(Double.init),
+            sessionRisk: Pace.risk(pct: s, resetsAt: u?.fiveHour?.resetsAt, window: Pace.session),
+            weekRisk: Pace.risk(pct: w, resetsAt: u?.sevenDay?.resetsAt, window: Pace.weekly),
+            isDark: isDark)
         img.isTemplate = false           // colour image, not a template silhouette
         button.image = img
         button.title = (AppState.shared.showBarPercent && s != nil && w != nil) ? " \(s!)·\(w!)" : ""

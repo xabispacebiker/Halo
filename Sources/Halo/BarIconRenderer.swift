@@ -8,15 +8,19 @@ import AppKit
 // 5h-session %, each coloured green→coral→red as it approaches its limit. Drawn
 // in colour (not a template) so the traffic-light colour survives.
 enum BarIconRenderer {
-    static func ringColor(_ pct: Double) -> NSColor {
-        if pct >= 80 { return NSColor(srgbRed: 0xE5/255, green: 0x4B/255, blue: 0x3C/255, alpha: 1) } // red
-        if pct >= 60 { return NSColor(srgbRed: 0xE8/255, green: 0x8A/255, blue: 0x5A/255, alpha: 1) } // coral
-        return NSColor(srgbRed: 0x4F/255, green: 0xB8/255, blue: 0x7E/255, alpha: 1)                  // green
+    // Coloured by how the window is going, not by the bare percentage (Pace.risk).
+    static func ringColor(_ risk: Pace.Risk) -> NSColor {
+        switch risk {
+        case .over:  return NSColor(srgbRed: 0xE5/255, green: 0x4B/255, blue: 0x3C/255, alpha: 1) // red
+        case .tight: return NSColor(srgbRed: 0xE8/255, green: 0x8A/255, blue: 0x5A/255, alpha: 1) // coral
+        case .ok:    return NSColor(srgbRed: 0x4F/255, green: 0xB8/255, blue: 0x7E/255, alpha: 1) // green
+        }
     }
 
     /// session/week are 0–100 utilisations, or nil when there's no data yet.
     /// isDark = whether the menu bar is dark (caller reads it from the button).
-    static func make(session: Double?, week: Double?, isDark: Bool) -> NSImage {
+    static func make(session: Double?, week: Double?,
+                     sessionRisk: Pace.Risk = .ok, weekRisk: Pace.Risk = .ok, isDark: Bool) -> NSImage {
         let pt: CGFloat = 18          // icon size IN POINTS — all geometry is in points
         let scale = 2                 // retina backing
         let rep = NSBitmapImageRep(
@@ -35,7 +39,7 @@ enum BarIconRenderer {
         // grey on a dark bar, dark grey on a light bar.
         let track = NSColor(white: isDark ? 0.66 : 0.40, alpha: 1)
 
-        func ring(radius: CGFloat, pct: Double?) {
+        func ring(radius: CGFloat, pct: Double?, risk: Pace.Risk) {
             let p = pct ?? 0
             let t = NSBezierPath()
             t.appendArc(withCenter: c, radius: radius, startAngle: 0, endAngle: 360)
@@ -47,10 +51,10 @@ enum BarIconRenderer {
                         endAngle: 90 - 360 * min(max(p, 0), 100) / 100, clockwise: true)
             a.lineWidth = width
             a.lineCapStyle = .round
-            ringColor(p).setStroke(); a.stroke()
+            ringColor(risk).setStroke(); a.stroke()
         }
-        ring(radius: pt * 0.35, pct: week)     // outer = weekly  (radius 6.3 of 9)
-        ring(radius: pt * 0.18, pct: session)  // inner = session (radius 3.2)
+        ring(radius: pt * 0.35, pct: week, risk: weekRisk)        // outer = weekly  (radius 6.3 of 9)
+        ring(radius: pt * 0.18, pct: session, risk: sessionRisk)  // inner = session (radius 3.2)
 
         NSGraphicsContext.restoreGraphicsState()
 

@@ -10,22 +10,24 @@ struct ProgressRing: View {
     let pct: Double
     var size: CGFloat = 88
     var lineWidth: CGFloat = 9
+    var tint: Color? = nil          // pace colour; falls back to the plain scale
 
     private var clamped: Double { min(max(pct, 0), 100) }
+    private var color: Color { tint ?? Theme.ringColor(clamped) }
 
     var body: some View {
         ZStack {
             Circle().stroke(Theme.ringTrack, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: clamped / 100)
-                .stroke(Theme.ringColor(clamped),
+                .stroke(color,
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.55), value: clamped)
             VStack(spacing: 1) {
                 Text("\(Int(clamped.rounded()))%")
                     .font(.serifNumber(size * 0.27))
-                    .foregroundStyle(Theme.ringColor(clamped))
+                    .foregroundStyle(color)
                 Text(L.t("used"))
                     .font(.system(size: size * 0.12, weight: .medium))
                     .foregroundStyle(Theme.muted)

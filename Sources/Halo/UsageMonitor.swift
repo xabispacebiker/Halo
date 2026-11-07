@@ -237,6 +237,7 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             self.authFailures = 0
             self.noteWeeklyReset(parsed)
             self.noteLimitSeverity(json)
+            self.noteMissingBuckets(json, parsed)
             self.usage = parsed
             self.hasSession = true
             self.lastUpdated = Date()
@@ -301,6 +302,32 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
         orgId = nil
         authFailures = 0
         pollTimer?.invalidate(); pollTimer = nil
+    }
+
+    // A limit the account stops reporting makes its card vanish, which looks like
+    // a bug in Halo. Say what the payload does carry, so a renamed field can be told
+    // apart from a limit that is simply gone. Key names only — no values — and once
+    // an hour at most, since a poll runs every 15 s.
+    private var lastShapeLog = Date.distantPast
+    private func noteMissingBuckets(_ json: [String: Any], _ parsed: UsageData) {
+        guard parsed.fiveHour == nil || parsed.sevenDay == nil,
+              Date().timeIntervalSince(lastShapeLog) > 3600 else { return }
+        lastShapeLog = Date()
+        let kinds = (json["limits"] as? [[String: Any]])?.map { l in
+            ((l["kind"] as? String) ?? "?") + "/" + ((l["group"] as? String) ?? "?")
+        }.joined(separator: " · ") ?? "none"
+        // What each interesting key holds: its type, or its own field names.
+        func shape(_ key: String) -> String {
+            switch json[key] {
+            case let o as [String: Any]: return key + "{" + o.keys.sorted().joined(separator: ",") + "}"
+            case let a as [Any]:         return key + "[\(a.count)]"
+            case is NSNull, nil:         return key + "=null"
+            case let v:                  return key + "=" + String(describing: type(of: v))
+            }
+        }
+        let shapes = ["five_hour", "seven_day", "pace", "indicator"].map(shape).joined(separator: " | ")
+        log("usage shape: missing \(parsed.fiveHour == nil ? "five_hour " : "")\(parsed.sevenDay == nil ? "seven_day" : "")"
+            + " — \(shapes) | limits: \(kinds) | keys: \(json.keys.sorted().joined(separator: ", "))")
     }
 
     static func parse(_ json: [String: Any]) -> UsageData? {

@@ -155,7 +155,7 @@ struct RootView: View {
                 APITrendsView(api: state.apiUsage).padding(14)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: Footer

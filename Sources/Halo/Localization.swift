@@ -38,6 +38,7 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
+            "Your account no longer reports a 5-hour limit.": "Tu cuenta ya no informa de un límite de 5 horas.",
             "Would end with": "Terminaría con",
             "Sessions": "Sesiones",
             "No sessions active in the last 30 minutes.": "No hay sesiones activas en los últimos 30 minutos.",
@@ -144,6 +145,7 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
+            "Your account no longer reports a 5-hour limit.": "Votre compte ne signale plus de limite de 5 heures.",
             "Would end with": "Finirait à",
             "Sessions": "Sessions",
             "No sessions active in the last 30 minutes.": "Aucune session active ces 30 dernières minutes.",
@@ -250,6 +252,7 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
+            "Your account no longer reports a 5-hour limit.": "Dein Konto meldet kein 5-Stunden-Limit mehr.",
             "Would end with": "Endet bei",
             "Sessions": "Sitzungen",
             "No sessions active in the last 30 minutes.": "Keine aktiven Sitzungen in den letzten 30 Minuten.",
@@ -357,6 +360,7 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
+            "Your account no longer reports a 5-hour limit.": "Il tuo account non riporta più un limite di 5 ore.",
             "Would end with": "Finirebbe al",
             "Sessions": "Sessioni",
             "No sessions active in the last 30 minutes.": "Nessuna sessione attiva negli ultimi 30 minuti.",
@@ -463,6 +467,7 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
+            "Your account no longer reports a 5-hour limit.": "A tua conta já não reporta um limite de 5 horas.",
             "Would end with": "Terminaria com",
             "Sessions": "Sessões",
             "No sessions active in the last 30 minutes.": "Nenhuma sessão ativa nos últimos 30 minutos.",

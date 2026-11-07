@@ -30,7 +30,15 @@ struct UsageView: View {
         // (slower) local data finally lands — a visible jump on every launch.
         if let u = state.usage.usage, state.statsLoaded {
             VStack(spacing: 10) {
-                if let fh = u.fiveHour { UsageCard(title: L.t("Session · 5-Hour"), bucket: fh, window: Pace.session) }
+                if let fh = u.fiveHour {
+                    UsageCard(title: L.t("Session · 5-Hour"), bucket: fh, window: Pace.session)
+                } else {
+                    // The card is gone because the account sends five_hour: null —
+                    // say so, or its absence reads as a bug in Halo.
+                    Text(L.t("Your account no longer reports a 5-hour limit."))
+                        .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let sd = u.sevenDay { UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd, window: Pace.weekly) }
                 if !state.code.weekByModel.isEmpty || !u.weeklyByModel.isEmpty {
                     WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel,

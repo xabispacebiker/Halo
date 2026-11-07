@@ -32,14 +32,17 @@ struct UsageView: View {
             VStack(spacing: 10) {
                 if let fh = u.fiveHour {
                     UsageCard(title: L.t("Session · 5-Hour"), bucket: fh, window: Pace.session)
-                } else {
+                } else if u.weeklyShares.isEmpty {
                     // The card is gone because the account sends five_hour: null —
                     // say so, or its absence reads as a bug in Halo.
                     Text(L.t("Your account no longer reports a 5-hour limit."))
                         .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let sd = u.sevenDay { UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd, window: Pace.weekly) }
+                if let sd = u.sevenDay {
+                    UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd, window: Pace.weekly, currency: state.currency)
+                }
+                if !u.weeklyShares.isEmpty { WeeklySharesCard(shares: u.weeklyShares) }
                 if !state.code.weekByModel.isEmpty || !u.weeklyByModel.isEmpty {
                     WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel,
                                       currency: state.currency, weeklyReset: u.sevenDay?.resetsAt)
@@ -58,6 +61,7 @@ struct UsageCard: View {
     let title: String
     let bucket: UsageBucket
     var window: TimeInterval? = nil   // the limit's window length → enables the run-out projection
+    var currency: Currency? = nil     // to show the account's own money figures
 
     // When the limit hits 100% at the average pace since it last reset — only
     // if that's before the reset (see Pace).
@@ -75,9 +79,20 @@ struct UsageCard: View {
     var body: some View {
         let pct = Double(bucket.utilization ?? 0)
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold)).tracking(0.7)
-                .foregroundStyle(Theme.muted)
+            HStack(spacing: 6) {
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 4)
+                // The account's own figures when it bills this window in money —
+                // the real thing, not Halo's estimate from API list prices.
+                if let used = bucket.usedUSD, let currency {
+                    Text(bucket.limitUSD.map { L.t("%@ of %@", currency.format(used), currency.format($0)) }
+                         ?? currency.format(used))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.muted)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                }
+            }
             HStack(spacing: 14) {
                 ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(pct: Int(pct), projected: pace))
                 VStack(spacing: 7) {
@@ -890,5 +905,37 @@ struct SpotlightView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+// Where the week went, from the account's own split (seven_day_breakdown):
+// Claude Code / Chats / Cowork / …, biggest first, as shares of the usage.
+struct WeeklySharesCard: View {
+    let shares: [UsageShare]
+
+    var body: some View {
+        let top = shares.filter { $0.percent > 0 }.prefix(4)
+        VStack(alignment: .leading, spacing: 7) {
+            Text(L.t("WHERE THE WEEK WENT").uppercased())
+                .font(.system(size: 10, weight: .semibold)).tracking(0.7)
+                .foregroundStyle(Theme.muted)
+            ForEach(Array(top.enumerated()), id: \.element.id) { i, s in
+                HStack(spacing: 8) {
+                    Text(s.name).font(.system(size: 11.5)).foregroundStyle(Theme.text)
+                        .lineLimit(1).frame(width: 86, alignment: .leading)
+                    GeometryReader { geo in
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(i == 0 ? Theme.accent : Theme.accentSoft)
+                            .frame(width: max(3, geo.size.width * CGFloat(s.percent) / 100))
+                    }
+                    .frame(height: 8)
+                    Text("\(s.percent)%").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(i == 0 ? Theme.accent : Theme.muted)
+                        .frame(width: 34, alignment: .trailing)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .claudeCard()
     }
 }

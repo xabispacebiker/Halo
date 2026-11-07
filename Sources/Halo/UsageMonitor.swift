@@ -11,6 +11,20 @@ import AppKit
 struct UsageBucket: Equatable {
     var utilization: Int?
     var resetsAt: String?
+    // The account's own accounting of the window, when it sends it (the fields
+    // exist but arrive null on plans that don't bill the limit in money).
+    var usedUSD: Double?
+    var limitUSD: Double?
+}
+
+// Where the week went, as the account splits it: Claude Code, Chats, Cowork…
+// Percentages are shares of the usage, not of the limit, and the names come
+// from the API already translated.
+struct UsageShare: Equatable, Identifiable {
+    var key: String
+    var name: String
+    var percent: Int
+    var id: String { key }
 }
 
 // Pay-as-you-go "extra usage" beyond the plan. Amounts are kept in USD (the
@@ -29,6 +43,9 @@ struct UsageData: Equatable {
     // Account-side weekly limit per model (keys: "opus"/"sonnet"/…), when the
     // plan exposes them (seven_day_opus, seven_day_sonnet, …).
     var weeklyByModel: [String: UsageBucket] = [:]
+    // seven_day_breakdown: the week split by where it was used.
+    var weeklyShares: [UsageShare] = []
+    var sharesStartedAt: String?
 }
 
 // ── Monitor ────────────────────────────────────────────────────────────────────
@@ -325,9 +342,37 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
             case let v:                  return key + "=" + String(describing: type(of: v))
             }
         }
+        Self.dumpShape(json)
         let shapes = ["five_hour", "seven_day", "pace", "indicator"].map(shape).joined(separator: " | ")
         log("usage shape: missing \(parsed.fiveHour == nil ? "five_hour " : "")\(parsed.sevenDay == nil ? "seven_day" : "")"
             + " — \(shapes) | limits: \(kinds) | keys: \(json.keys.sorted().joined(separator: ", "))")
+    }
+
+    // The payload's structure, for working out what a missing limit was replaced
+    // with: numbers and booleans as they are, short strings (dates, enum names)
+    // too, anything longer as "<string>" so nothing unexpected lands on disk.
+    // One file, overwritten each time, 0600 like the log.
+    static func dumpShape(_ json: [String: Any]) {
+        func render(_ v: Any, indent: String) -> String {
+            switch v {
+            case let o as [String: Any]:
+                guard !o.isEmpty else { return "{}" }
+                return "{\n" + o.keys.sorted().map {
+                    indent + "  \($0): " + render(o[$0]!, indent: indent + "  ")
+                }.joined(separator: "\n") + "\n\(indent)}"
+            case let a as [Any]:
+                guard !a.isEmpty else { return "[]" }
+                return "[\n" + a.map { indent + "  " + render($0, indent: indent + "  ") }.joined(separator: "\n") + "\n\(indent)]"
+            case is NSNull: return "null"
+            case let n as NSNumber: return n.stringValue
+            case let s as String: return s.count <= 40 && !s.contains("@") ? "\"\(s)\"" : "<string \(s.count)>"
+            default: return "<\(type(of: v))>"
+            }
+        }
+        let path = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".halo").appendingPathComponent("usage-shape.txt")
+        try? render(json, indent: "").write(to: path, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
     }
 
     static func parse(_ json: [String: Any]) -> UsageData? {
@@ -337,7 +382,9 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 ?? (o["utilization"] as? Double).map { Int($0.rounded()) }
             let reset = (o["resets_at"] as? String) ?? (o["reset_at"] as? String)
             if util == nil && reset == nil { return nil }
-            return UsageBucket(utilization: util, resetsAt: reset)
+            return UsageBucket(utilization: util, resetsAt: reset,
+                               usedUSD: (o["used_dollars"] as? NSNumber)?.doubleValue,
+                               limitUSD: (o["limit_dollars"] as? NSNumber)?.doubleValue)
         }
         let fh = bucket("five_hour")
         let sd = bucket("seven_day")
@@ -385,7 +432,21 @@ final class UsageMonitor: NSObject, ObservableObject, WKNavigationDelegate {
                 weeklyByModel[Pricing.shortName(rawName.lowercased())] = UsageBucket(utilization: pct, resetsAt: reset)
             }
         }
-        return UsageData(fiveHour: fh, sevenDay: sd, extra: extra, weeklyByModel: weeklyByModel)
+        // Where the week went (Claude Code / Chats / Cowork / …), biggest first.
+        var shares: [UsageShare] = []
+        var sharesStart: String?
+        if let b = json["seven_day_breakdown"] as? [String: Any] {
+            sharesStart = b["window_started_at"] as? String
+            for row in (b["rows"] as? [[String: Any]]) ?? [] {
+                guard let key = row["key"] as? String,
+                      let pct = (row["percent"] as? NSNumber)?.doubleValue else { continue }
+                shares.append(UsageShare(key: key, name: (row["display_name"] as? String) ?? key,
+                                         percent: Int(pct.rounded())))
+            }
+            shares.sort { $0.percent > $1.percent }
+        }
+        return UsageData(fiveHour: fh, sevenDay: sd, extra: extra, weeklyByModel: weeklyByModel,
+                         weeklyShares: shares, sharesStartedAt: sharesStart)
     }
 
     // MARK: Login window

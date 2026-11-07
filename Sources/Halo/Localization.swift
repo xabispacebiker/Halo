@@ -38,6 +38,8 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
+            "WHERE THE WEEK WENT": "EN QUÉ SE VA LA SEMANA",
+            "%@ of %@": "%@ de %@",
             "Your account no longer reports a 5-hour limit.": "Tu cuenta ya no informa de un límite de 5 horas.",
             "Would end with": "Terminaría con",
             "Sessions": "Sesiones",
@@ -145,6 +147,8 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
+            "WHERE THE WEEK WENT": "RÉPARTITION DE LA SEMAINE",
+            "%@ of %@": "%@ sur %@",
             "Your account no longer reports a 5-hour limit.": "Votre compte ne signale plus de limite de 5 heures.",
             "Would end with": "Finirait à",
             "Sessions": "Sessions",
@@ -252,6 +256,8 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
+            "WHERE THE WEEK WENT": "WOHIN DIE WOCHE GEHT",
+            "%@ of %@": "%@ von %@",
             "Your account no longer reports a 5-hour limit.": "Dein Konto meldet kein 5-Stunden-Limit mehr.",
             "Would end with": "Endet bei",
             "Sessions": "Sitzungen",
@@ -360,6 +366,8 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
+            "WHERE THE WEEK WENT": "DOVE VA LA SETTIMANA",
+            "%@ of %@": "%@ di %@",
             "Your account no longer reports a 5-hour limit.": "Il tuo account non riporta più un limite di 5 ore.",
             "Would end with": "Finirebbe al",
             "Sessions": "Sessioni",
@@ -467,6 +475,8 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
+            "WHERE THE WEEK WENT": "ONDE VAI A SEMANA",
+            "%@ of %@": "%@ de %@",
             "Your account no longer reports a 5-hour limit.": "A tua conta já não reporta um limite de 5 horas.",
             "Would end with": "Terminaria com",
             "Sessions": "Sessões",

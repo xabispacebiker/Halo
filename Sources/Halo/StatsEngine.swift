@@ -87,6 +87,8 @@ struct CodeStats: Equatable {
     var weekCosts: [Date: WindowCost] = [:]       // local spend in each weekly limit window asked for, by start
     var sessionCosts: [Date: Double] = [:]        // …and in each 5-hour one
     var activeSessions: [ActiveSession] = []      // costliest first
+    var activeSubagents = 0                       // subagent transcripts writing right now
+    var subagentCostHour = 0.0                    // …and what they spent in the last hour (USD)
     var lastUpdated = Date()
     var hasData = false
 }
@@ -273,6 +275,7 @@ final class StatsEngine: @unchecked Sendable {
             row("month.project", String(format: "%5.1f%%  ", 100 * Double(v.tokens) / monthTotal)
                 + k.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         }
+        row("subagents", "\(first.activeSubagents) busy · $\(String(format: "%.2f", first.subagentCostHour)) in the last hour")
         for s in first.activeSessions {
             row("active", String(format: "$%.2f  ctx %dK  ", s.cost, s.context / 1000)
                 + s.model + "  " + (s.project as NSString).lastPathComponent + "  «" + (s.prompt ?? "") + "»")
@@ -310,7 +313,10 @@ final class StatsEngine: @unchecked Sendable {
     static let trendWeeks = 8
     private static let parseConcurrency = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
 
-    private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>, sessions: [ActiveSession]) {
+    static let subagentWindow: TimeInterval = 10 * 60
+
+    private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>,
+                                        sessions: [ActiveSession], busySubagents: Int, subagentHour: Double) {
         let files = jsonlFiles()
         let alive = Set(files.map(\.path))
         let keepAfter = now.addingTimeInterval(-Self.keepWindow)
@@ -360,6 +366,10 @@ final class StatsEngine: @unchecked Sendable {
         var sessions: [ActiveSession] = []
         var subagentCost: [String: Double] = [:]
         let activeAfter = now.addingTimeInterval(-30 * 60), windowStart = now.addingTimeInterval(-5 * 3600)
+        // Subagents are short-lived and invisible while they work: a tighter window
+        // than a session's, so "right now" really means right now.
+        let busyAfter = now.addingTimeInterval(-Self.subagentWindow), hourStart = now.addingTimeInterval(-3600)
+        var busySubagents = 0, subagentHour = 0.0
         for (i, url) in files.enumerated() {
             guard var entry = entries[i] else { continue }
             // A subagent that edited nothing works for the session that launched it,
@@ -372,6 +382,8 @@ final class StatsEngine: @unchecked Sendable {
             let spent = entry.events.reduce(0.0) { $1.ts >= windowStart ? $0 + $1.cost : $0 }
             if let parent = parentSession(of: url) {
                 subagentCost[parent, default: 0] += spent
+                if let last = entry.events.last, last.ts >= busyAfter { busySubagents += 1 }
+                subagentHour += entry.events.reduce(0.0) { $1.ts >= hourStart ? $0 + $1.cost : $0 }
             } else if let last = entry.events.last, last.ts >= activeAfter {
                 sessions.append(ActiveSession(id: url.path, project: last.project, model: Pricing.displayName(last.model),
                                               modelID: last.model,
@@ -385,7 +397,7 @@ final class StatsEngine: @unchecked Sendable {
         for key in cache.keys where !alive.contains(key) { cache.removeValue(forKey: key) }
         let active = sessions.map { s -> ActiveSession in var s = s; s.cost += subagentCost[s.id] ?? 0; return s }
             .sorted { $0.cost > $1.cost }
-        return (events, samples, activeDays, active)
+        return (events, samples, activeDays, active, busySubagents, subagentHour)
     }
 
     // Drop events/samples that can no longer affect any window, keeping only
@@ -674,7 +686,7 @@ final class StatsEngine: @unchecked Sendable {
 
     func refresh(now: Date = Date(), weekEnd: Date? = nil,
                  weekWindows: [DateInterval] = [], sessionWindows: [DateInterval] = []) -> CodeStats {
-        let (events, latency, fileDays, active) = collect(now: now)
+        let (events, latency, fileDays, active, busySubagents, subagentHour) = collect(now: now)
 
         let todayStart = cal.startOfDay(for: now)
         // Week starts on the locale's first weekday (Mon in ES/EU, Sun in US…).
@@ -809,7 +821,8 @@ final class StatsEngine: @unchecked Sendable {
                          monthByProject: round4(monthByProject),
                          responseByHour7: responseByHour(days: 7), responseByHour30: responseByHour(days: 30),
                          modelWeeks: modelWeeks, weekCosts: weekCosts, sessionCosts: sessionCosts,
-                         activeSessions: active,
+                         activeSessions: active, activeSubagents: busySubagents,
+                         subagentCostHour: (subagentHour * 100).rounded() / 100,
                          lastUpdated: now, hasData: !events.isEmpty)
     }
 }

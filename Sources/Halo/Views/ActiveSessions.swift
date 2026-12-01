@@ -33,6 +33,14 @@ struct SessionsView: View {
     private func layout(_ sessions: [ActiveSession], ranked: Int) -> some View {
         let heavy = sessions.filter { $0.context >= Self.heavyContext }.count
         return VStack(spacing: 10) {
+            if state.code.activeSubagents >= 2 {
+                Text(L.t("%d subagents working right now · %@ in the last hour",
+                         state.code.activeSubagents, state.currency.format(state.code.subagentCostHour)))
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ringHigh)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .claudeCard(padding: 11)
+            }
             if heavy >= 3 {
                 Text(L.t("%d heavy sessions at once: they share the 5-hour limit.", heavy))
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ringHigh)

@@ -70,6 +70,7 @@ private struct RuleCard: View {
     private var unit: String {
         if rule.metric.isAccount { return "%" }
         if rule.metric.isCost { return currency.symbol }
+        if rule.metric.isCount { return "" }
         return L.t("tokens")
     }
 

@@ -38,6 +38,8 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "es": [
+            "Subagents at once": "Subagentes a la vez",
+            "%d subagents working right now · %@ in the last hour": "%d subagentes trabajando ahora · %@ en la última hora",
             "WHERE THE WEEK WENT": "EN QUÉ SE VA LA SEMANA",
             "%@ of %@": "%@ de %@",
             "Your account no longer reports a 5-hour limit.": "Tu cuenta ya no informa de un límite de 5 horas.",
@@ -147,6 +149,8 @@ enum L {
             "Any model": "Cualquier modelo", "Whole account": "Toda la cuenta", "alert at ≥": "avisar en ≥",
         ],
         "fr": [
+            "Subagents at once": "Sous-agents en parallèle",
+            "%d subagents working right now · %@ in the last hour": "%d sous-agents au travail · %@ sur la dernière heure",
             "WHERE THE WEEK WENT": "RÉPARTITION DE LA SEMAINE",
             "%@ of %@": "%@ sur %@",
             "Your account no longer reports a 5-hour limit.": "Votre compte ne signale plus de limite de 5 heures.",
@@ -256,6 +260,8 @@ enum L {
             "Any model": "Tout modèle", "Whole account": "Tout le compte", "alert at ≥": "alerter à ≥",
         ],
         "de": [
+            "Subagents at once": "Subagenten gleichzeitig",
+            "%d subagents working right now · %@ in the last hour": "%d Subagenten arbeiten gerade · %@ in der letzten Stunde",
             "WHERE THE WEEK WENT": "WOHIN DIE WOCHE GEHT",
             "%@ of %@": "%@ von %@",
             "Your account no longer reports a 5-hour limit.": "Dein Konto meldet kein 5-Stunden-Limit mehr.",
@@ -366,6 +372,8 @@ enum L {
             "Any model": "Beliebiges Modell", "Whole account": "Gesamtes Konto", "alert at ≥": "warnen ab ≥",
         ],
         "it": [
+            "Subagents at once": "Subagenti insieme",
+            "%d subagents working right now · %@ in the last hour": "%d subagenti al lavoro ora · %@ nell'ultima ora",
             "WHERE THE WEEK WENT": "DOVE VA LA SETTIMANA",
             "%@ of %@": "%@ di %@",
             "Your account no longer reports a 5-hour limit.": "Il tuo account non riporta più un limite di 5 ore.",
@@ -475,6 +483,8 @@ enum L {
             "Any model": "Qualsiasi modello", "Whole account": "Intero account", "alert at ≥": "avvisa a ≥",
         ],
         "pt": [
+            "Subagents at once": "Subagentes ao mesmo tempo",
+            "%d subagents working right now · %@ in the last hour": "%d subagentes a trabalhar agora · %@ na última hora",
             "WHERE THE WEEK WENT": "ONDE VAI A SEMANA",
             "%@ of %@": "%@ de %@",
             "Your account no longer reports a 5-hour limit.": "A tua conta já não reporta um limite de 5 horas.",

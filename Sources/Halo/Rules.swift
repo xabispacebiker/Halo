@@ -11,6 +11,7 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
     case sessionPct, weeklyPct, weeklyModelPct   // account limits (from claude.ai)
     case tokensSession, tokensToday, tokensWeek  // local Claude Code tokens
     case costSession, costToday, costWeek        // local estimated API cost
+    case subagents                               // subagent transcripts writing at once
 
     var id: String { rawValue }
 
@@ -25,17 +26,20 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
         case .costSession:   return L.t("Est. cost (5h session)")
         case .costToday:     return L.t("Est. cost today")
         case .costWeek:      return L.t("Est. cost this week")
+        case .subagents:     return L.t("Subagents at once")
         }
     }
 
     var isAccount: Bool { self == .sessionPct || self == .weeklyPct || self == .weeklyModelPct }
     var isCost: Bool { self == .costSession || self == .costToday || self == .costWeek }
     var isTokens: Bool { self == .tokensSession || self == .tokensToday || self == .tokensWeek }
+    // A plain count: no unit, and one less re-arms it.
+    var isCount: Bool { self == .subagents }
     // weeklyModelPct is account-side but still targets a model; the plain
     // session/weekly limits apply to the whole account.
     var supportsModel: Bool {
         switch self {
-        case .sessionPct, .weeklyPct: return false
+        case .sessionPct, .weeklyPct, .subagents: return false
         default: return true
         }
     }
@@ -70,7 +74,8 @@ struct Rule: Codable, Identifiable, Equatable {
 
     static var defaults: [Rule] {
         [ Rule(metric: .sessionPct, threshold: 80),
-          Rule(metric: .weeklyPct,  threshold: 80) ]
+          Rule(metric: .weeklyPct,  threshold: 80),
+          Rule(metric: .subagents,  threshold: 3) ]
     }
 }
 
@@ -87,6 +92,16 @@ final class RulesStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: key),
            let decoded = try? JSONDecoder().decode([Rule].self, from: data) {
             rules = decoded
+            // Rules added in a later version reach existing installs once; delete
+            // it and it stays deleted.
+            let seeded = "notificationRules.subagents.seeded"
+            if !UserDefaults.standard.bool(forKey: seeded) {
+                UserDefaults.standard.set(true, forKey: seeded)
+                if !rules.contains(where: { $0.metric == .subagents }) {
+                    rules.append(Rule(metric: .subagents, threshold: 3))
+                    save()
+                }
+            }
         } else {
             rules = Rule.defaults
         }
@@ -126,7 +141,8 @@ final class NotificationEngine {
     // Re-arm margin below the threshold: 2 points for percentages, 5% for
     // token/cost amounts.
     private func rearmLevel(_ rule: Rule) -> Double {
-        rule.metric.isAccount ? rule.threshold - 2 : rule.threshold * 0.95
+        if rule.metric.isCount { return rule.threshold - 1 }
+        return rule.metric.isAccount ? rule.threshold - 2 : rule.threshold * 0.95
     }
 
     func evaluate(rules: [Rule], code: CodeStats, usage: UsageData?, currency: Currency) {
@@ -170,6 +186,7 @@ final class NotificationEngine {
         case .costSession:   return modelUse(code.fiveHourByModel, rule.model).map { $0.cost * currency.rate }
         case .costToday:     return modelUse(code.todayByModel,    rule.model).map { $0.cost * currency.rate }
         case .costWeek:      return modelUse(code.weekByModel,     rule.model).map { $0.cost * currency.rate }
+        case .subagents:     return Double(code.activeSubagents)
         }
     }
 
@@ -192,6 +209,7 @@ final class NotificationEngine {
 
     /// Format a metric value for display in its own units.
     func display(_ metric: Metric, _ value: Double, currency: Currency) -> String {
+        if metric.isCount { return "\(Int(value.rounded()))" }
         if metric.isAccount { return "\(Int(value.rounded()))%" }
         if metric.isCost { return currency.symbol + String(format: "%.2f", value) }
         return Format.tokens(Int(value)) // tokens

@@ -80,6 +80,7 @@ final class AppState: ObservableObject {
     private let engine = StatsEngine()
     private let statsQueue = DispatchQueue(label: "com.halo.stats", qos: .utility)
     private var statsTimer: Timer?
+    private var popoverOpen = false
     private var statsWeekEnd: Date?       // the weekly reset the last stats refresh was aligned with
     private let notifier = NotificationEngine()
     private var settingsWindow: NSWindow?
@@ -126,12 +127,7 @@ final class AppState: ObservableObject {
         FXRates.shared.onUpdate = { [weak self] in self?.applyCurrency() }
         FXRates.shared.refreshIfStale()
         refreshStats()
-        statsTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshStats()
-                FXRates.shared.refreshIfStale()   // self-throttled to once a day; the app runs for weeks
-            }
-        }
+        scheduleStats()
         usage.onUsage = { [weak self] u in
             guard let self else { return }
             let weekEnd = Pace.date(u.sevenDay?.resetsAt)
@@ -148,6 +144,27 @@ final class AppState: ObservableObject {
         usage.start()
         // apiUsage starts lazily from setMode(.api): it reads the Admin key from
         // the keychain, and that shouldn't happen while in subscription mode.
+    }
+
+    // The local scan is the app's only heavy work. It runs often while the panel
+    // is open, because that is when someone is reading the numbers, and rarely
+    // while it is closed — just often enough for the notification rules.
+    private func scheduleStats() {
+        statsTimer?.invalidate()
+        statsTimer = Timer.scheduledTimer(withTimeInterval: popoverOpen ? 30 : 120, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshStats()
+                FXRates.shared.refreshIfStale()   // self-throttled to once a day; the app runs for weeks
+            }
+        }
+    }
+
+    // Called when the menu-bar panel opens or closes.
+    func setPopoverOpen(_ open: Bool) {
+        guard open != popoverOpen else { return }
+        popoverOpen = open
+        if open { refreshStats() }
+        scheduleStats()
     }
 
     // nil = follow the system currency; otherwise force an ISO code.

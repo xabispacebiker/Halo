@@ -10,15 +10,20 @@ import Combine
 // (instead of SwiftUI's MenuBarExtra) is what lets the gauge keep its colour —
 // MenuBarExtra renders its label as a monochrome template no matter what.
 @MainActor
-final class StatusItemController {
+final class StatusItemController: NSObject, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private var cancellables = Set<AnyCancellable>()
 
-    init() {
+    override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
 
         popover.behavior = .transient
+        // A transient popover also closes by clicking away, which never goes
+        // through togglePopover — the delegate is how the scan goes back to its
+        // idle pace either way.
+        popover.delegate = self
         popover.contentSize = NSSize(width: 340, height: 524)
         popover.contentViewController = NSHostingController(
             rootView: RootView().environmentObject(AppState.shared))
@@ -69,14 +74,18 @@ final class StatusItemController {
         button.title = (AppState.shared.showBarPercent && s != nil && w != nil) ? " \(s!)·\(w!)" : ""
     }
 
+    func popoverDidClose(_ notification: Notification) { AppState.shared.setPopoverOpen(false) }
+
     @objc private func togglePopover() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
+            AppState.shared.setPopoverOpen(false)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
             popover.contentViewController?.view.window?.makeKey()
+            AppState.shared.setPopoverOpen(true)
         }
     }
 }

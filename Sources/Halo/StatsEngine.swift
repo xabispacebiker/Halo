@@ -299,12 +299,20 @@ final class StatsEngine: @unchecked Sendable {
 
     // MARK: File walking + per-file cache
 
-    private func jsonlFiles() -> [URL] {
+    struct TranscriptFile { let url: URL; let size: Int; let mtime: TimeInterval }
+
+    private func jsonlFiles() -> [TranscriptFile] {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let en = FileManager.default.enumerator(
-            at: root, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]) else { return [] }
-        var out: [URL] = []
-        for case let url as URL in en where url.pathExtension == "jsonl" { out.append(url) }
+            at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
+        var out: [TranscriptFile] = []
+        for case let url as URL in en where url.pathExtension == "jsonl" {
+            // The walk already fetched these, so reading them here is free — a
+            // second stat per file per tick, over thousands of transcripts, was not.
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            out.append(TranscriptFile(url: url, size: v?.fileSize ?? 0,
+                                      mtime: v?.contentModificationDate?.timeIntervalSince1970 ?? 0))
+        }
         return out
     }
 
@@ -315,10 +323,10 @@ final class StatsEngine: @unchecked Sendable {
 
     static let subagentWindow: TimeInterval = 10 * 60
 
-    private func collect(now: Date) -> (events: [Event], samples: [LatencySample], activeDays: Set<String>,
-                                        sessions: [ActiveSession], busySubagents: Int, subagentHour: Double) {
-        let files = jsonlFiles()
-        let alive = Set(files.map(\.path))
+    private func collect(now: Date, files: [TranscriptFile])
+        -> (events: [Event], samples: [LatencySample], activeDays: Set<String>,
+            sessions: [ActiveSession], busySubagents: Int, subagentHour: Double) {
+        let alive = Set(files.map(\.url.path))
         let keepAfter = now.addingTimeInterval(-Self.keepWindow)
         var events: [Event] = []
         var samples: [LatencySample] = []
@@ -326,10 +334,8 @@ final class StatsEngine: @unchecked Sendable {
         // Pass 1: reuse cached entries; queue the changed/new files for parsing.
         var entries = [FileEntry?](repeating: nil, count: files.count)
         var work: [(i: Int, url: URL, entry: FileEntry, from: Int)] = []
-        for (i, url) in files.enumerated() {
-            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-            let size = (attrs?[.size] as? Int) ?? 0
-            let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        for (i, f) in files.enumerated() {
+            let url = f.url, size = f.size, mtime = f.mtime
             if let e = cache[url.path], e.size == size, e.mtime == mtime {
                 entries[i] = e
             } else if var e = cache[url.path], size >= e.offset {
@@ -360,8 +366,8 @@ final class StatsEngine: @unchecked Sendable {
             // hundreds of MB resident after the first full scan.
             malloc_zone_pressure_relief(nil, 0)
         }
-        for (i, url) in files.enumerated() {
-            if let entry = entries[i] { cache[url.path] = entry }
+        for (i, f) in files.enumerated() {
+            if let entry = entries[i] { cache[f.url.path] = entry }
         }
         var sessions: [ActiveSession] = []
         var subagentCost: [String: Double] = [:]
@@ -370,7 +376,8 @@ final class StatsEngine: @unchecked Sendable {
         // than a session's, so "right now" really means right now.
         let busyAfter = now.addingTimeInterval(-Self.subagentWindow), hourStart = now.addingTimeInterval(-3600)
         var busySubagents = 0, subagentHour = 0.0
-        for (i, url) in files.enumerated() {
+        for (i, f) in files.enumerated() {
+            let url = f.url
             guard var entry = entries[i] else { continue }
             // A subagent that edited nothing works for the session that launched it,
             // so it takes that session's project at the time.
@@ -684,9 +691,28 @@ final class StatsEngine: @unchecked Sendable {
         return nil
     }
 
+    // A pass costs a second or two of CPU across thousands of transcripts, and the
+    // timer runs whether or not anything happened. When no file has moved since the
+    // last one and that answer is still fresh, hand it back instead: an idle Mac
+    // then does nothing but the directory walk.
+    private var lastSignature: Int?
+    private var lastResult: CodeStats?
+    static let reuseWindow: TimeInterval = 5 * 60
+
     func refresh(now: Date = Date(), weekEnd: Date? = nil,
                  weekWindows: [DateInterval] = [], sessionWindows: [DateInterval] = []) -> CodeStats {
-        let (events, latency, fileDays, active, busySubagents, subagentHour) = collect(now: now)
+        let files = jsonlFiles()
+        var hasher = Hasher()
+        for f in files { hasher.combine(f.url.path); hasher.combine(f.size); hasher.combine(f.mtime) }
+        hasher.combine(weekEnd ?? .distantPast)
+        for w in weekWindows + sessionWindows { hasher.combine(w.start); hasher.combine(w.end) }
+        let signature = hasher.finalize()
+        if signature == lastSignature, let last = lastResult,
+           now.timeIntervalSince(last.lastUpdated) < Self.reuseWindow,
+           dayKey(last.lastUpdated) == dayKey(now) {
+            return last
+        }
+        let (events, latency, fileDays, active, busySubagents, subagentHour) = collect(now: now, files: files)
 
         let todayStart = cal.startOfDay(for: now)
         // Week starts on the locale's first weekday (Mon in ES/EU, Sun in US…).
@@ -813,7 +839,7 @@ final class StatsEngine: @unchecked Sendable {
                 .sorted { $0.hour < $1.hour }
         }
 
-        return CodeStats(today: today, week: week,
+        let result = CodeStats(today: today, week: week,
                          trends7: trendSlice(7), trends30: trendSlice(30),
                          fiveHourByModel: round4(fiveHourByModel),
                          todayByModel: round4(todayByModel), weekByModel: round4(weekByModel),
@@ -824,5 +850,8 @@ final class StatsEngine: @unchecked Sendable {
                          activeSessions: active, activeSubagents: busySubagents,
                          subagentCostHour: (subagentHour * 100).rounded() / 100,
                          lastUpdated: now, hasData: !events.isEmpty)
+        lastSignature = signature
+        lastResult = result
+        return result
     }
 }

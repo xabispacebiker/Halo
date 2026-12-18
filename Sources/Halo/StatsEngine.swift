@@ -323,6 +323,18 @@ final class StatsEngine: @unchecked Sendable {
 
     static let subagentWindow: TimeInterval = 10 * 60
 
+    /// How many subagents are writing right now, from the directory walk alone:
+    /// a transcript being appended to has just been touched, so its date answers
+    /// the question without opening it. This is what the subagent alert runs on
+    /// while the panel is closed — no parsing, no totals, no cache.
+    func busySubagents(now: Date = Date()) -> Int {
+        jsonlFiles().reduce(0) { n, f in
+            guard f.url.path.contains("/subagents/"),
+                  now.timeIntervalSince1970 - f.mtime < Self.subagentWindow else { return n }
+            return n + 1
+        }
+    }
+
     private func collect(now: Date, files: [TranscriptFile])
         -> (events: [Event], samples: [LatencySample], activeDays: Set<String>,
             sessions: [ActiveSession], busySubagents: Int, subagentHour: Double) {

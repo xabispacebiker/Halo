@@ -81,6 +81,7 @@ final class AppState: ObservableObject {
     private let statsQueue = DispatchQueue(label: "com.halo.stats", qos: .utility)
     private var statsTimer: Timer?
     private var popoverOpen = false
+    private var lastFullScan = Date.distantPast
     private var statsWeekEnd: Date?       // the weekly reset the last stats refresh was aligned with
     private let notifier = NotificationEngine()
     private var settingsWindow: NSWindow?
@@ -146,15 +147,36 @@ final class AppState: ObservableObject {
         // the keychain, and that shouldn't happen while in subscription mode.
     }
 
-    // The local scan is the app's only heavy work. It runs often while the panel
-    // is open, because that is when someone is reading the numbers, and rarely
-    // while it is closed — just often enough for the notification rules.
+    // The local scan is the app's only heavy work, and almost nothing needs it
+    // when no one is looking: the menu-bar gauge comes from the account poll, and
+    // the panel scans as it opens. So while it is closed the scan runs only for a
+    // rule that reads this Mac's totals; the subagent alert gets a cheap watch
+    // instead, which is a directory walk and nothing more.
     private func scheduleStats() {
         statsTimer?.invalidate()
-        statsTimer = Timer.scheduledTimer(withTimeInterval: popoverOpen ? 30 : 120, repeats: true) { [weak self] _ in
+        statsTimer = Timer.scheduledTimer(withTimeInterval: popoverOpen ? 30 : 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.refreshStats()
+                guard let self else { return }
                 FXRates.shared.refreshIfStale()   // self-throttled to once a day; the app runs for weeks
+                if self.popoverOpen { self.refreshStats(); return }
+                if self.rules.needFullScan, Date().timeIntervalSince(self.lastFullScan) >= 120 {
+                    self.refreshStats()
+                } else if self.rules.watchSubagents {
+                    self.watchSubagents()
+                }
+            }
+        }
+    }
+
+    // Panel closed, nothing else needs the totals: the only question left is
+    // whether subagents are running, and the walk answers it for free.
+    private func watchSubagents() {
+        statsQueue.async { [engine] in
+            let busy = engine.busySubagents()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, busy != self.code.activeSubagents else { return }
+                self.code.activeSubagents = busy
+                self.evaluateRules()
             }
         }
     }
@@ -183,6 +205,7 @@ final class AppState: ObservableObject {
     }
 
     private func refreshStats() {
+        lastFullScan = Date()
         // Captured on main: the account's weekly window to align the trends with, and
         // the limit windows whose local spend "work per 1% of limit" compares.
         let weekEnd = Pace.date(usage.usage?.sevenDay?.resetsAt)

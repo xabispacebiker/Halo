@@ -35,6 +35,9 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
     var isTokens: Bool { self == .tokensSession || self == .tokensToday || self == .tokensWeek }
     // A plain count: no unit, and one less re-arms it.
     var isCount: Bool { self == .subagents }
+    // Metrics read from this Mac's transcripts, which cost a full scan. The
+    // subagent count is local too, but a cheap watch covers it (StatsEngine).
+    var needsFullScan: Bool { isTokens || isCost }
     // weeklyModelPct is account-side but still targets a model; the plain
     // session/weekly limits apply to the whole account.
     var supportsModel: Bool {
@@ -112,6 +115,10 @@ final class RulesStore: ObservableObject {
             UserDefaults.standard.set(data, forKey: key)
         }
     }
+
+    // Is any enabled rule worth a full scan while nobody is looking?
+    var needFullScan: Bool { rules.contains { $0.enabled && $0.metric.needsFullScan } }
+    var watchSubagents: Bool { rules.contains { $0.enabled && $0.metric == .subagents } }
 
     func add() { rules.append(Rule()); save() }
     func remove(_ id: UUID) { rules.removeAll { $0.id == id }; save() }

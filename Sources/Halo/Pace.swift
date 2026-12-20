@@ -34,11 +34,18 @@ enum Pace {
     /// Where the limit lands at the reset, at the average pace since it started:
     /// the counterpart to `runOut` for a window that will see it through.
     static func projected(pct: Int, resetsAt: Date, window: TimeInterval, now: Date = Date()) -> Int? {
+        pace(pct: pct, resetsAt: resetsAt, window: window, now: now).map { min(999, Int($0.rounded())) }
+    }
+
+    /// The same projection UNROUNDED. The colour reads this one: rounded, a pace
+    /// of 100.4% shows as "100%" and would look fine while `runOut` says the
+    /// limit is spent before the reset — ring green over a red line.
+    static func pace(pct: Int, resetsAt: Date, window: TimeInterval, now: Date = Date()) -> Double? {
         guard pct >= 0, now < resetsAt else { return nil }
         let start = resetsAt.addingTimeInterval(-window)
         let elapsed = now.timeIntervalSince(start)
         guard elapsed >= window * 0.025 else { return nil }      // too early to extrapolate
-        return min(999, Int((Double(pct) * window / elapsed).rounded()))
+        return Double(pct) * window / elapsed
     }
 
     /// How a window is going, for the gauges: `ok` while the pace lands inside it,
@@ -47,12 +54,40 @@ enum Pace {
     /// the plain percentage: 62% used with three hours left is a window well spent,
     /// not a warning, and colouring it as one teaches you to ignore the colour.
     static func risk(pct: Int, projected: Int?) -> Risk {
+        risk(pct: pct, pace: projected.map(Double.init))
+    }
+
+    static func risk(pct: Int, pace: Double?) -> Risk {
         if pct >= 100 { return .over }
-        guard let projected, projected > 100 else { return .ok }
-        return projected > 125 ? .over : .tight    // 125% ⇒ out with 20% of the window left
+        guard let pace, pace > 100 else { return .ok }
+        return pace > 125 ? .over : .tight    // 125% ⇒ out with 20% of the window left
     }
 
     enum Risk { case ok, tight, over }
+
+    /// Everything the gauges need about ONE limit, from one reading: the
+    /// menu-bar ring and the card in the popover read the same struct, so they
+    /// cannot tell different stories about the same window.
+    struct Reading {
+        var pct: Int?
+        var reset: Date?
+        var projected: Int?     // where this pace lands by the reset
+        var runOut: Date?       // when it hits 100%, if that's before the reset
+        var risk: Risk = .ok
+    }
+
+    static func read(_ pct: Int?, resetsAt: String?, window: TimeInterval?, now: Date = Date()) -> Reading {
+        let reset = date(resetsAt)
+        guard let pct else { return Reading(pct: nil, reset: reset) }
+        guard let reset, let window else {
+            return Reading(pct: pct, reset: reset, risk: risk(pct: pct, projected: nil))
+        }
+        let exact = pace(pct: pct, resetsAt: reset, window: window, now: now)
+        return Reading(pct: pct, reset: reset,
+                       projected: exact.map { min(999, Int($0.rounded())) },
+                       runOut: runOut(pct: pct, resetsAt: reset, window: window, now: now),
+                       risk: risk(pct: pct, pace: exact))
+    }
 
     /// The risk of a bucket straight from the account's reading.
     static func risk(pct: Int?, resetsAt: String?, window: TimeInterval, now: Date = Date()) -> Risk {

@@ -55,7 +55,11 @@ enum Theme {
 
     // Gauges follow the pace, not the bare percentage (see Pace.risk).
     static func paceColor(pct: Int, projected: Int?) -> Color {
-        switch Pace.risk(pct: pct, projected: projected) {
+        paceColor(Pace.risk(pct: pct, projected: projected))
+    }
+
+    static func paceColor(_ risk: Pace.Risk) -> Color {
+        switch risk {
         case .ok: return ringLow
         case .tight: return ringMid
         case .over: return ringHigh

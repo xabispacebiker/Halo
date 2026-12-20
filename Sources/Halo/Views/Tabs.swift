@@ -63,21 +63,15 @@ struct UsageCard: View {
     var window: TimeInterval? = nil   // the limit's window length → enables the run-out projection
     var currency: Currency? = nil     // to show the account's own money figures
 
-    // When the limit hits 100% at the average pace since it last reset — only
-    // if that's before the reset (see Pace).
-    private var runOut: Date? {
-        guard let window, let pct = bucket.utilization, let reset = Pace.date(bucket.resetsAt) else { return nil }
-        return Pace.runOut(pct: pct, resetsAt: reset, window: window)
-    }
-
-    // Where that same pace lands by the reset, when it doesn't hit the limit first.
-    private var pace: Int? {
-        guard let window, let pct = bucket.utilization, let reset = Pace.date(bucket.resetsAt) else { return nil }
-        return Pace.projected(pct: pct, resetsAt: reset, window: window)
+    // One reading of this limit — percentage, reset, projection, run-out and the
+    // risk colour — so the card and the menu-bar ring always agree (see Pace.read).
+    private var reading: Pace.Reading {
+        Pace.read(bucket.utilization, resetsAt: bucket.resetsAt, window: window)
     }
 
     var body: some View {
-        let pct = Double(bucket.utilization ?? 0)
+        let r = reading
+        let pct = Double(r.pct ?? 0)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(title.uppercased())
@@ -94,13 +88,13 @@ struct UsageCard: View {
                 }
             }
             HStack(spacing: 14) {
-                ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(pct: Int(pct), projected: pace))
+                ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(r.risk))
                 VStack(spacing: 7) {
                     usageStat(L.t("Used"), "\(Int(pct))%")
                     usageStat(L.t("Remaining"), "\(Int(100 - pct))%")
                     // Countdowns read "3d 5h"; a click flips them to the actual moment
                     // ("jue 20:00") for a few seconds.
-                    if let reset = Pace.date(bucket.resetsAt) {
+                    if let reset = r.reset {
                         TapToReveal { shown in
                             usageStat(shown ? L.t("Resets") : L.t("Resets in"),
                                       shown ? Pace.label(reset) : Pace.countdown(to: reset))
@@ -111,14 +105,14 @@ struct UsageCard: View {
                     // Right under "Resets in", same format, so the two compare at a
                     // glance. A 4th row still fits beside the 84 pt ring: no growth.
                     // Going well, the same row says where this pace lands instead.
-                    if let runOut {
+                    if let runOut = r.runOut {
                         TapToReveal { shown in
                             usageStat(shown ? L.t("Would run out") : L.t("Would run out in"),
                                       shown ? Pace.label(runOut) : Pace.countdown(to: runOut), color: Theme.ringHigh)
                         }
                         .help(L.t("At the average pace since the last reset"))
-                    } else if let pace {
-                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(pct: Int(pct), projected: pace))
+                    } else if let pace = r.projected {
+                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(r.risk))
                             .help(L.t("At the average pace since the last reset"))
                     }
                 }
@@ -213,18 +207,17 @@ struct WeeklyByModelCard: View {
     let currency: Currency
     var weeklyReset: String? = nil          // shared weekly window, for model limits without their own reset
 
-    private func runOut(_ name: String) -> Date? {
-        guard let b = accountPct[name], let pct = b.utilization,
-              let reset = Pace.date(b.resetsAt) ?? Pace.date(weeklyReset) else { return nil }
-        return Pace.runOut(pct: pct, resetsAt: reset, window: Pace.weekly)
+    // The same single reading as the 7-day card, per model: a model limit without
+    // its own reset rides the account's weekly window.
+    private func reading(_ name: String) -> Pace.Reading {
+        guard let b = accountPct[name] else { return Pace.Reading() }
+        return Pace.read(b.utilization, resetsAt: b.resetsAt ?? weeklyReset, window: Pace.weekly)
     }
 
+    private func runOut(_ name: String) -> Date? { reading(name).runOut }
+
     // Where this model's limit ends up at the reset, when it isn't heading for it.
-    private func projected(_ name: String) -> Int? {
-        guard let b = accountPct[name], let pct = b.utilization,
-              let reset = Pace.date(b.resetsAt) ?? Pace.date(weeklyReset) else { return nil }
-        return Pace.projected(pct: pct, resetsAt: reset, window: Pace.weekly)
-    }
+    private func projected(_ name: String) -> Int? { reading(name).projected }
 
     // Models to show, MOST CONSTRAINED FIRST: whatever the account reports a
     // weekly-limit % for leads (highest % first) — that's the ceiling you'll
@@ -258,14 +251,14 @@ struct WeeklyByModelCard: View {
                     Text(name.capitalized).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                     if use.tokens > 0, let pct {
                         Text(L.t("%d%% limit", pct)).font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Theme.paceColor(pct: pct, projected: projected(name)))
+                            .foregroundStyle(Theme.paceColor(reading(name).risk))
                     }
                     Spacer(minLength: 6)
                     if let out = runOut(name) {
                         RunOutBadge(date: out)
                     } else if let p = projected(name) {
                         Text(L.t("Would end with") + " \(p)%")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.paceColor(pct: pct ?? 0, projected: p))
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.paceColor(reading(name).risk))
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .help(L.t("At the average pace since the last reset"))
                     }
@@ -275,7 +268,7 @@ struct WeeklyByModelCard: View {
                     Text(L.t("%@ est. this week", currency.format(use.cost))).font(.system(size: 10)).foregroundStyle(Theme.muted)
                 } else if let pct {
                     // Account-only (no local Code tokens): lead with the weekly %.
-                    Text("\(pct)%").font(.serifNumber(22)).foregroundStyle(Theme.paceColor(pct: pct, projected: projected(name)))
+                    Text("\(pct)%").font(.serifNumber(22)).foregroundStyle(Theme.paceColor(reading(name).risk))
                     Text(L.t("of weekly limit")).font(.system(size: 10)).foregroundStyle(Theme.muted)
                 } else {
                     Text("—").font(.serifNumber(22)).foregroundStyle(Theme.faint)

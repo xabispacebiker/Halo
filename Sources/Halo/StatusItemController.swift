@@ -64,14 +64,28 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         // appearance, which NSApp.effectiveAppearance does not when the bar is
         // dark over a dark wallpaper while the system is in Light mode).
         let isDark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // ONE reading per limit, the same the Usage card draws from: a green ring
+        // over a card that says "would run out" means they read different data.
+        let session = Pace.read(s, resetsAt: u?.fiveHour?.resetsAt, window: Pace.session)
+        let week = Pace.read(w, resetsAt: u?.sevenDay?.resetsAt, window: Pace.weekly)
+        note(week)
         let img = BarIconRenderer.make(
             session: s.map(Double.init), week: w.map(Double.init),
-            sessionRisk: Pace.risk(pct: s, resetsAt: u?.fiveHour?.resetsAt, window: Pace.session),
-            weekRisk: Pace.risk(pct: w, resetsAt: u?.sevenDay?.resetsAt, window: Pace.weekly),
+            sessionRisk: session.risk, weekRisk: week.risk,
             isDark: isDark)
         img.isTemplate = false           // colour image, not a template silhouette
         button.image = img
         button.title = (AppState.shared.showBarPercent && s != nil && w != nil) ? " \(s!)·\(w!)" : ""
+    }
+
+    // What the weekly ring was drawn from, logged whenever it changes — the
+    // record to check when the ring and the card disagree.
+    private var lastIcon = ""
+    private func note(_ r: Pace.Reading) {
+        let key = "\(r.pct ?? -1)|\(r.projected ?? -1)|\(r.risk)|\(r.reset.map { String(Int($0.timeIntervalSince1970)) } ?? "nil")"
+        guard key != lastIcon else { return }
+        lastIcon = key
+        AppState.shared.usage.log("icon: 7d=\(r.pct.map(String.init) ?? "—")% reset=\(r.reset.map { ISO8601DateFormatter().string(from: $0) } ?? "nil") projected=\(r.projected.map(String.init) ?? "—")% ring=\(r.risk)")
     }
 
     func popoverDidClose(_ notification: Notification) { AppState.shared.setPopoverOpen(false) }

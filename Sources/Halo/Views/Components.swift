@@ -276,10 +276,11 @@ struct TrendLegend: View {
 // relative like "Resets in". The absolute moment is in the tooltip. Only rendered when that happens before the reset (see Pace).
 struct RunOutBadge: View {
     let date: Date
+    var now: Date = Date()
     var body: some View {
         TapToReveal { shown in
-            Text(shown ? L.t("would run out %@", Pace.label(date))
-                       : L.t("would run out in %@", Pace.countdown(to: date)))
+            Text(shown ? L.t("would run out %@", Pace.label(date, now: now))
+                       : L.t("would run out in %@", Pace.countdown(to: date, now: now)))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.ringHigh)
                 .lineLimit(1).minimumScaleFactor(0.8)

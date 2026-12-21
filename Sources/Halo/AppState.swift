@@ -71,6 +71,11 @@ final class AppState: ObservableObject {
     @Published var trendsRange30 = false
     @Published var showBarPercent: Bool   // show the "s·w" number next to the bar gauge
     @Published var usageMode: UsageMode = .subscription   // Usage tab: 5h/7d vs developer API
+    // The clock the panel's countdowns read. SwiftUI only re-runs a card's body
+    // when its INPUTS change, and a steady 73% changes nothing — so "Resets in"
+    // and "Would run out in" froze at the moment that drew them, and hours later
+    // the panel still showed that old reading beside a live menu-bar ring.
+    @Published private(set) var now = Date()
 
     let usage = UsageMonitor()
     let apiUsage = APIUsageMonitor()      // developer-API usage + cost (Admin API)
@@ -80,6 +85,7 @@ final class AppState: ObservableObject {
     private let engine = StatsEngine()
     private let statsQueue = DispatchQueue(label: "com.halo.stats", qos: .utility)
     private var statsTimer: Timer?
+    private var clockTimer: Timer?
     private var popoverOpen = false
     private var lastFullScan = Date.distantPast
     private var statsWeekEnd: Date?       // the weekly reset the last stats refresh was aligned with
@@ -187,6 +193,18 @@ final class AppState: ObservableObject {
         popoverOpen = open
         if open { refreshStats() }
         scheduleStats()
+        scheduleClock()
+    }
+
+    // Only while the panel is open: closed, nothing reads it.
+    private func scheduleClock() {
+        clockTimer?.invalidate()
+        clockTimer = nil
+        guard popoverOpen else { return }
+        now = Date()
+        clockTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.now = Date() }
+        }
     }
 
     // nil = follow the system currency; otherwise force an ISO code.

@@ -31,7 +31,7 @@ struct UsageView: View {
         if let u = state.usage.usage, state.statsLoaded {
             VStack(spacing: 10) {
                 if let fh = u.fiveHour {
-                    UsageCard(title: L.t("Session · 5-Hour"), bucket: fh, window: Pace.session)
+                    UsageCard(title: L.t("Session · 5-Hour"), bucket: fh, window: Pace.session, now: state.now)
                 } else if u.weeklyShares.isEmpty {
                     // The card is gone because the account sends five_hour: null —
                     // say so, or its absence reads as a bug in Halo.
@@ -40,12 +40,13 @@ struct UsageView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let sd = u.sevenDay {
-                    UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd, window: Pace.weekly, currency: state.currency)
+                    UsageCard(title: L.t("Weekly · 7-Day"), bucket: sd, window: Pace.weekly,
+                              currency: state.currency, now: state.now)
                 }
                 if !u.weeklyShares.isEmpty { WeeklySharesCard(shares: u.weeklyShares) }
                 if !state.code.weekByModel.isEmpty || !u.weeklyByModel.isEmpty {
                     WeeklyByModelCard(accountPct: u.weeklyByModel, local: state.code.weekByModel,
-                                      currency: state.currency, weeklyReset: u.sevenDay?.resetsAt)
+                                      currency: state.currency, weeklyReset: u.sevenDay?.resetsAt, now: state.now)
                 }
                 if let ex = u.extra { ExtraUsageCard(extra: ex) }
             }
@@ -62,11 +63,12 @@ struct UsageCard: View {
     let bucket: UsageBucket
     var window: TimeInterval? = nil   // the limit's window length → enables the run-out projection
     var currency: Currency? = nil     // to show the account's own money figures
+    var now: Date = Date()            // the panel's clock, so the countdowns don't freeze
 
     // One reading of this limit — percentage, reset, projection, run-out and the
     // risk colour — so the card and the menu-bar ring always agree (see Pace.read).
     private var reading: Pace.Reading {
-        Pace.read(bucket.utilization, resetsAt: bucket.resetsAt, window: window)
+        Pace.read(bucket.utilization, resetsAt: bucket.resetsAt, window: window, now: now)
     }
 
     var body: some View {
@@ -97,7 +99,7 @@ struct UsageCard: View {
                     if let reset = r.reset {
                         TapToReveal { shown in
                             usageStat(shown ? L.t("Resets") : L.t("Resets in"),
-                                      shown ? Pace.label(reset) : Pace.countdown(to: reset))
+                                      shown ? Pace.label(reset, now: now) : Pace.countdown(to: reset, now: now))
                         }
                     } else {
                         usageStat(L.t("Resets in"), Format.countdown(bucket.resetsAt))
@@ -108,7 +110,8 @@ struct UsageCard: View {
                     if let runOut = r.runOut {
                         TapToReveal { shown in
                             usageStat(shown ? L.t("Would run out") : L.t("Would run out in"),
-                                      shown ? Pace.label(runOut) : Pace.countdown(to: runOut), color: Theme.ringHigh)
+                                      shown ? Pace.label(runOut, now: now) : Pace.countdown(to: runOut, now: now),
+                                      color: Theme.ringHigh)
                         }
                         .help(L.t("At the average pace since the last reset"))
                     } else if let pace = r.projected {
@@ -206,12 +209,13 @@ struct WeeklyByModelCard: View {
     let local: [String: ModelUse]           // local tokens/cost per model this week
     let currency: Currency
     var weeklyReset: String? = nil          // shared weekly window, for model limits without their own reset
+    var now: Date = Date()                  // the panel's clock (see UsageCard)
 
     // The same single reading as the 7-day card, per model: a model limit without
     // its own reset rides the account's weekly window.
     private func reading(_ name: String) -> Pace.Reading {
         guard let b = accountPct[name] else { return Pace.Reading() }
-        return Pace.read(b.utilization, resetsAt: b.resetsAt ?? weeklyReset, window: Pace.weekly)
+        return Pace.read(b.utilization, resetsAt: b.resetsAt ?? weeklyReset, window: Pace.weekly, now: now)
     }
 
     private func runOut(_ name: String) -> Date? { reading(name).runOut }
@@ -255,7 +259,7 @@ struct WeeklyByModelCard: View {
                     }
                     Spacer(minLength: 6)
                     if let out = runOut(name) {
-                        RunOutBadge(date: out)
+                        RunOutBadge(date: out, now: now)
                     } else if let p = projected(name) {
                         Text(L.t("Would end with") + " \(p)%")
                             .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.paceColor(reading(name).risk))

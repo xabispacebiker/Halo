@@ -90,10 +90,17 @@ struct UsageCard: View {
                 }
             }
             HStack(spacing: 14) {
-                ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(r.risk))
-                VStack(spacing: 7) {
+                ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(r.risk), pace: r.projected)
+                VStack(spacing: 6) {
                     usageStat(L.t("Used"), "\(Int(pct))%")
                     usageStat(L.t("Remaining"), "\(Int(100 - pct))%")
+                    // Where this pace lands — the faded stretch on the ring, as a
+                    // number. Shown even when it runs out first: 101% says how far
+                    // over, where "would run out in 1d 2h" only says when.
+                    if let pace = r.projected {
+                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(r.risk))
+                            .help(L.t("At the average pace since the last reset"))
+                    }
                     // Countdowns read "3d 5h"; a click flips them to the actual moment
                     // ("jue 20:00") for a few seconds.
                     if let reset = r.reset {
@@ -104,9 +111,8 @@ struct UsageCard: View {
                     } else {
                         usageStat(L.t("Resets in"), Format.countdown(bucket.resetsAt))
                     }
-                    // Right under "Resets in", same format, so the two compare at a
-                    // glance. A 4th row still fits beside the 84 pt ring: no growth.
-                    // Going well, the same row says where this pace lands instead.
+                    // Right under "Resets in", same format, so the two compare at
+                    // a glance.
                     if let runOut = r.runOut {
                         TapToReveal { shown in
                             usageStat(shown ? L.t("Would run out") : L.t("Would run out in"),
@@ -114,9 +120,6 @@ struct UsageCard: View {
                                       color: Theme.ringHigh)
                         }
                         .help(L.t("At the average pace since the last reset"))
-                    } else if let pace = r.projected {
-                        usageStat(L.t("Would end with"), "\(pace)%", color: Theme.paceColor(r.risk))
-                            .help(L.t("At the average pace since the last reset"))
                     }
                 }
             }

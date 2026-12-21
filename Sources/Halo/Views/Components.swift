@@ -11,27 +11,54 @@ struct ProgressRing: View {
     var size: CGFloat = 88
     var lineWidth: CGFloat = 9
     var tint: Color? = nil          // pace colour; falls back to the plain scale
+    var pace: Int? = nil            // where this pace lands by the reset (see Pace)
 
     private var clamped: Double { min(max(pct, 0), 100) }
     private var color: Color { tint ?? Theme.ringColor(clamped) }
+    // The outer lane the overshoot rides in, always reserved so the ring doesn't
+    // resize the day the pace crosses 100%.
+    private var lane: CGFloat { lineWidth * 0.46 }
+    private var ahead: Double? {    // the stretch this pace would still cover
+        guard let pace else { return nil }
+        let p = min(Double(pace), 100)
+        return p > clamped ? p : nil
+    }
 
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.ringTrack, lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: clamped / 100)
-                .stroke(color,
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.55), value: clamped)
-            VStack(spacing: 1) {
-                Text("\(Int(clamped.rounded()))%")
-                    .font(.serifNumber(size * 0.27))
-                    .foregroundStyle(color)
-                Text(L.t("used"))
-                    .font(.system(size: size * 0.12, weight: .medium))
-                    .foregroundStyle(Theme.muted)
+            // Second lap: what the pace spends PAST the limit, on a thin outer
+            // track — a ring can't show 101% any other way.
+            if let pace, pace > 100 {
+                Circle()
+                    .trim(from: 0, to: min(Double(pace - 100), 100) / 100)
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth * 0.3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
             }
+            ZStack {
+                Circle().stroke(Theme.ringTrack, lineWidth: lineWidth)
+                // Where this pace lands: the same ring, carried on in a faded tint.
+                if let ahead {
+                    Circle()
+                        .trim(from: clamped / 100, to: ahead / 100)
+                        .stroke(color.opacity(0.28), style: StrokeStyle(lineWidth: lineWidth))
+                        .rotationEffect(.degrees(-90))
+                }
+                Circle()
+                    .trim(from: 0, to: clamped / 100)
+                    .stroke(color,
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeOut(duration: 0.55), value: clamped)
+                VStack(spacing: 1) {
+                    Text("\(Int(clamped.rounded()))%")
+                        .font(.serifNumber(size * 0.27))
+                        .foregroundStyle(color)
+                    Text(L.t("used"))
+                        .font(.system(size: size * 0.12, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+            .padding(lane)
         }
         .frame(width: size, height: size)
     }

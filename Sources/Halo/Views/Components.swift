@@ -15,52 +15,57 @@ struct ProgressRing: View {
 
     private var clamped: Double { min(max(pct, 0), 100) }
     private var color: Color { tint ?? Theme.ringColor(clamped) }
-    // The outer lane the overshoot rides in, always reserved so the ring doesn't
-    // resize the day the pace crosses 100%.
-    private var lane: CGFloat { lineWidth * 0.46 }
-    private var ahead: Double? {    // the stretch this pace would still cover
-        guard let pace else { return nil }
-        let p = min(Double(pace), 100)
-        return p > clamped ? p : nil
-    }
+    // A thin ring of its own OUTSIDE the used one, with real space between them
+    // so it reads as a second gauge and not as a halo. The lane is always
+    // reserved, pace or no pace, so nothing resizes when a projection appears.
+    private var thin: CGFloat { max(2.5, lineWidth * 0.33) }
+    private var gap: CGFloat { max(3, lineWidth * 0.38) }
 
     var body: some View {
         ZStack {
-            // Second lap: what the pace spends PAST the limit, on a thin outer
-            // track — a ring can't show 101% any other way.
-            if let pace, pace > 100 {
-                Circle()
-                    .trim(from: 0, to: min(Double(pace - 100), 100) / 100)
-                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth * 0.3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
+            paceLane.padding(thin / 2)
             ZStack {
                 Circle().stroke(Theme.ringTrack, lineWidth: lineWidth)
-                // Where this pace lands: the same ring, carried on in a faded tint.
-                if let ahead {
-                    Circle()
-                        .trim(from: clamped / 100, to: ahead / 100)
-                        .stroke(color.opacity(0.28), style: StrokeStyle(lineWidth: lineWidth))
-                        .rotationEffect(.degrees(-90))
-                }
                 Circle()
                     .trim(from: 0, to: clamped / 100)
-                    .stroke(color,
-                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.55), value: clamped)
-                VStack(spacing: 1) {
-                    Text("\(Int(clamped.rounded()))%")
-                        .font(.serifNumber(size * 0.27))
-                        .foregroundStyle(color)
-                    Text(L.t("used"))
-                        .font(.system(size: size * 0.12, weight: .medium))
-                        .foregroundStyle(Theme.muted)
-                }
             }
-            .padding(lane)
+            .padding(thin + gap + lineWidth / 2)
+            VStack(spacing: 1) {
+                Text("\(Int(clamped.rounded()))%")
+                    .font(.serifNumber(size * 0.25))
+                    .foregroundStyle(color)
+                    .lineLimit(1).minimumScaleFactor(0.75)   // "100%" shrinks, never touches the ring
+                Text(L.t("used"))
+                    .font(.system(size: size * 0.11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+            }
+            .padding(.horizontal, size * 0.22)
         }
         .frame(width: size, height: size)
+    }
+
+    // Where this pace lands by the reset. Past 100% it keeps going on a SECOND
+    // LAP, over the first in full colour — a ring has no other way to say 130%.
+    @ViewBuilder private var paceLane: some View {
+        ZStack {
+            Circle().stroke(Theme.ringTrack.opacity(0.45), lineWidth: thin)
+            if let pace, pace >= 0 {
+                let over = min(Double(max(pace - 100, 0)), 100) / 100
+                Circle().trim(from: 0, to: min(Double(pace), 100) / 100)
+                    .stroke(color.opacity(over > 0 ? 0.38 : 0.9),
+                            style: StrokeStyle(lineWidth: thin, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if over > 0 {
+                    Circle().trim(from: 0, to: over)
+                        .stroke(color, style: StrokeStyle(lineWidth: thin, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.55), value: pace ?? -1)
     }
 }
 

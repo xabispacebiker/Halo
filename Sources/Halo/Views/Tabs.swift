@@ -90,7 +90,7 @@ struct UsageCard: View {
                 }
             }
             HStack(spacing: 14) {
-                ProgressRing(pct: pct, size: 84, tint: Theme.paceColor(r.risk), pace: r.projected)
+                ProgressRing(pct: pct, size: 92, tint: Theme.paceColor(r.risk), pace: r.projected)
                 VStack(spacing: 6) {
                     usageStat(L.t("Used"), "\(Int(pct))%")
                     usageStat(L.t("Remaining"), "\(Int(100 - pct))%")

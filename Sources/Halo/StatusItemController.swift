@@ -68,7 +68,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         // over a card that says "would run out" means they read different data.
         let session = Pace.read(s, resetsAt: u?.fiveHour?.resetsAt, window: Pace.session)
         let week = Pace.read(w, resetsAt: u?.sevenDay?.resetsAt, window: Pace.weekly)
-        note(week)
         let img = BarIconRenderer.make(
             session: s.map(Double.init), week: w.map(Double.init),
             sessionRisk: session.risk, weekRisk: week.risk,
@@ -76,16 +75,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         img.isTemplate = false           // colour image, not a template silhouette
         button.image = img
         button.title = (AppState.shared.showBarPercent && s != nil && w != nil) ? " \(s!)·\(w!)" : ""
-    }
-
-    // What the weekly ring was drawn from, logged whenever it changes — the
-    // record to check when the ring and the card disagree.
-    private var lastIcon = ""
-    private func note(_ r: Pace.Reading) {
-        let key = "\(r.pct ?? -1)|\(r.projected ?? -1)|\(r.risk)|\(r.reset.map { String(Int($0.timeIntervalSince1970)) } ?? "nil")"
-        guard key != lastIcon else { return }
-        lastIcon = key
-        AppState.shared.usage.log("icon: 7d=\(r.pct.map(String.init) ?? "—")% reset=\(r.reset.map { ISO8601DateFormatter().string(from: $0) } ?? "nil") projected=\(r.projected.map(String.init) ?? "—")% ring=\(r.risk)")
     }
 
     func popoverDidClose(_ notification: Notification) { AppState.shared.setPopoverOpen(false) }
